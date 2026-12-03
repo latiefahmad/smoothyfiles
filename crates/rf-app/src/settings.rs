@@ -25,6 +25,10 @@ pub enum DefaultView {
     Details,
     Grid,
     Columns,
+    /// Names in columns, filled top to bottom.
+    List,
+    /// Wide tiles with the type and size beside the picture.
+    Cards,
     /// Picks per folder, like Explorer's folder types: mostly pictures/videos → grid, Pictures
     /// and Videos → grid, Downloads → newest first in date groups, otherwise details.
     #[default]
@@ -362,6 +366,9 @@ pub struct Settings {
     /// Names starting with "." count as hidden when off.
     pub show_dot_files: bool,
     pub show_thumbnails: bool,
+    /// With thumbnails on, the List layout shows them too; off, its small rows keep the file type's icon while Tiles and Cards
+    /// still show pictures.
+    pub list_thumbnails: bool,
     pub show_checkboxes: bool,
     pub single_click: ClickPref,
     pub open_folders_in_new_tab: bool,
@@ -480,6 +487,7 @@ impl Default for Settings {
             show_system_files: false,
             show_dot_files: true,
             show_thumbnails: true,
+            list_thumbnails: true,
             show_checkboxes: false,
             single_click: ClickPref::Never,
             open_folders_in_new_tab: false,

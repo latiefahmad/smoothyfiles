@@ -9,7 +9,7 @@ use std::path::{Path, PathBuf};
 use std::rc::Rc;
 
 use gpui_kit::component::{Icon, h_flex, v_flex};
-use gpui_kit::component::input::{Input, InputEvent, InputState};
+use gpui_kit::component::input::{InputEvent, InputState};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
 use rf_core::Location;
@@ -71,8 +71,24 @@ impl Drop for PickSession {
     }
 }
 
+/// Whether `pipe` is a dialog's pipe as the dialog DLL names it: `\\.\pipe\smoothyfiles-pick-`
+/// and then only letters, digits and dashes. Anything else is not opened (a private security
+/// report: `--pick \\host\share\x` opened a file on another PC, sending it this user's
+/// credentials, and any local path could be opened).
+fn is_pick_pipe(pipe: &str) -> bool {
+    const PREFIX: &str = r"\\.\pipe\smoothyfiles-pick-";
+    pipe.len() > PREFIX.len()
+        && pipe.len() < 200
+        && pipe.get(..PREFIX.len()).is_some_and(|p| p.eq_ignore_ascii_case(PREFIX))
+        && pipe[PREFIX.len()..].chars().all(|c| c.is_ascii_alphanumeric() || c == '-')
+}
+
 /// `--pick <pipe>` (or the same message from a second launch): read the request, open the window.
 pub fn begin(pipe: String, cx: &mut App) {
+    if !is_pick_pipe(&pipe) {
+        log::warn!("picker request: not a dialog's pipe, ignored: {pipe:?}");
+        return;
+    }
     let task = cx.background_spawn(async move {
         let mut f = std::fs::OpenOptions::new().read(true).write(true).open(&pipe)?;
         let req: Request = read_msg(&mut f)?;
@@ -493,7 +509,7 @@ pub(crate) fn footer(ws: &mut Workspace, s: &Rc<PickSession>, p: &Palette, windo
         .bg(p.hover)
         .border_1()
         .border_color(p.border)
-        .child(div().flex_1().min_w_0().child(Input::new(&s.name).appearance(false).prefix(prefix)));
+        .child(div().flex_1().min_w_0().child(crate::text_menu::input(&s.name).appearance(false).prefix(prefix)));
     let action_row = h_flex()
         .w_full()
         .gap_3()
@@ -518,8 +534,17 @@ pub(crate) fn footer(ws: &mut Workspace, s: &Rc<PickSession>, p: &Palette, windo
 #[cfg(test)]
 mod tests {
     // not `super::*`: gpui's `test` macro would shadow the built-in one
-    use super::{names_text, parse_names, renamed_for_type, resolve, save_ext};
+    use super::{is_pick_pipe, names_text, parse_names, renamed_for_type, resolve, save_ext};
     use std::path::{Path, PathBuf};
+
+    #[test]
+    fn only_a_dialogs_pipe_is_opened() {
+        assert!(is_pick_pipe(r"\\.\pipe\smoothyfiles-pick-1234-0-0123456789abcdef0123456789abcdef"));
+        assert!(!is_pick_pipe(r"\\host\share\x"));
+        assert!(!is_pick_pipe(r"C:\Users\me\secret.txt"));
+        assert!(!is_pick_pipe(r"\\.\pipe\smoothyfiles-pick-..\x"));
+        assert!(!is_pick_pipe(r"\\.\pipe\other"));
+    }
 
     /// Issue 424: the chosen file type decides the extension, as in Windows' own dialog.
     #[test]

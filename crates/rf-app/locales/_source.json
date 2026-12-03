@@ -5958,5 +5958,35 @@
   "key": "Açık klasör yerinde kalır. Giriş sayfasından ya da bu iki sayfadan birinden açılınca aynı sekmede açılırlar.",
   "tr": "Açık klasör yerinde kalır. Giriş sayfasından ya da bu iki sayfadan birinden açılınca aynı sekmede açılırlar.",
   "en": "The open folder stays where it is. From Home or from one of the two pages they open in the same tab."
+ },
+ {
+  "id": "c7914106",
+  "key": "Bu dosya smoothyfiles'ın çalıştıracağı programları da değiştiriyor. Yalnızca dosyaya güveniyorsan al:",
+  "tr": "Bu dosya smoothyfiles'ın çalıştıracağı programları da değiştiriyor. Yalnızca dosyaya güveniyorsan al:",
+  "en": "This file also changes programs smoothyfiles starts. Take them only if you trust the file:"
+ },
+ {
+  "id": "37def16a",
+  "key": "Bunları da al",
+  "tr": "Bunları da al",
+  "en": "Take these too"
+ },
+ {
+  "id": "e3206357",
+  "key": "Benimkiler kalsın",
+  "tr": "Benimkiler kalsın",
+  "en": "Keep mine"
+ },
+ {
+  "id": "af996016",
+  "key": "Bu klasörü filtrele",
+  "tr": "Bu klasörü filtrele",
+  "en": "Filter this folder"
+ },
+ {
+  "id": "89ba9e89",
+  "key": "Liste düzeninde de küçük resim göster",
+  "tr": "Liste düzeninde de küçük resim göster",
+  "en": "Show thumbnails in the List layout too"
  }
 ]

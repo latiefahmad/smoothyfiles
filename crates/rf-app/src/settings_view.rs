@@ -806,6 +806,8 @@ fn layout(p: &Palette, s: &Settings, cx: &mut App) -> Vec<AnyElement> {
                     (DefaultView::Details, t!("Ayrıntılar").into()),
                     (DefaultView::Grid, t!("Izgara").into()),
                     (DefaultView::Columns, t!("Sütunlar").into()),
+                    (DefaultView::List, t!("Liste").into()),
+                    (DefaultView::Cards, t!("Kartlar").into()),
                     (DefaultView::Adaptive, t!("Uyarlanabilir").into()),
                 ],
                 |s, v| s.default_view = v,
@@ -924,6 +926,9 @@ fn files(p: &Palette, s: &Settings, cx: &mut App) -> Vec<AnyElement> {
     ));
     v.push(card(p, L::FileType, t!("Dosya uzantılarını göster"), None, sw("ext", p, s.show_extensions, |s, v| s.show_extensions = v)));
     v.push(card(p, L::Image, t!("Küçük resimleri göster"), None, sw("thumbs", p, s.show_thumbnails, |s, v| s.show_thumbnails = v)));
+    if s.show_thumbnails {
+        v.push(card(p, L::List, t!("Liste düzeninde de küçük resim göster"), None, sw("thumbs-list", p, s.list_thumbnails, |s, v| s.list_thumbnails = v)));
+    }
     v.push(card(p, L::SquareCheck, t!("Seçerken onay kutularını göster"), None, sw("checkboxes", p, s.show_checkboxes, |s, v| s.show_checkboxes = v)));
 
     v.push(section(p, t!("Davranışlar")));
@@ -1998,28 +2003,74 @@ fn pick_into(_window: &mut Window, cx: &mut App, title: &str, target: PickTarget
             2 => {
                 let s = cx.global::<Settings>().clone();
                 std::thread::spawn(move || {
-                    if let Ok(text) = toml::to_string_pretty(&s) {
-                        let _ = std::fs::write(&path, text);
+                    let table = match toml::Table::try_from(&s) {
+                        Ok(t) => t,
+                        Err(e) => {
+                            log::warn!("export settings: {e}");
+                            return;
+                        }
+                    };
+                    match crate::settings_transfer::export_text(&table, &crate::settings_transfer::profile()) {
+                        Ok(text) => {
+                            if let Err(e) = std::fs::write(&path, text) {
+                                log::warn!("export settings: {e}");
+                            }
+                        }
+                        Err(e) => log::warn!("export settings: {e}"),
                     }
                 });
             }
             _ => {
                 if let Ok(text) = std::fs::read_to_string(&path) {
-                    if let Ok(new) = Settings::parse_lenient_pub(text.trim_start_matches('\u{feff}')) {
-                        // keep this machine's window placement and session
-                        settings::update(cx, |s| {
-                            let (window, tabs, active) = (s.window, s.session_tabs.clone(), s.session_active);
-                            *s = new;
-                            s.window = window;
-                            s.session_tabs = tabs;
-                            s.session_active = active;
-                        });
+                    let profile = crate::settings_transfer::profile();
+                    let Ok(text) = crate::settings_transfer::import_text(text.trim_start_matches('\u{feff}'), &profile) else { return };
+                    let current = toml::Table::try_from(cx.global::<Settings>()).unwrap_or_default();
+                    let imported: toml::Table = toml::from_str(&text).unwrap_or_default();
+                    let programs = crate::settings_transfer::changed_programs(&imported, &current);
+                    if programs.is_empty() {
+                        crate::settings_transfer::apply_import(text, true, cx);
+                        return;
                     }
+                    // Programs the file would have smoothyfiles start are asked about first: a settings file may come from someone else.
+                    let Some(window) = cx.active_window() else { return };
+                    let what: Vec<String> = programs.iter().map(|k| program_key_name(k).to_string()).collect();
+                    let message = format!(
+                        "{}\n\n• {}",
+                        t!("Bu dosya smoothyfiles'ın çalıştıracağı programları da değiştiriyor. Yalnızca dosyaya güveniyorsan al:"),
+                        what.join("\n• ")
+                    );
+                    let _ = window.update(cx, |_, window, cx| {
+                        let take_text = text.clone();
+                        let keep_text = text;
+                        crate::prompt::show(
+                            t!("Ayarları içe aktar"),
+                            Some(message),
+                            None,
+                            vec![
+                                crate::prompt::Button::new(t!("Bunları da al"), crate::prompt::Kind::Normal, move |_, _, cx| {
+                                    crate::settings_transfer::apply_import(take_text.clone(), true, cx);
+                                    Ok(())
+                                }),
+                                crate::prompt::Button::new(t!("Benimkiler kalsın"), crate::prompt::Kind::Primary, move |_, _, cx| {
+                                    crate::settings_transfer::apply_import(keep_text.clone(), false, cx);
+                                    Ok(())
+                                }),
+                                crate::prompt::Button::cancel(),
+                            ],
+                            window,
+                            cx,
+                        )
+                    });
                 }
             }
         });
     })
     .detach();
+}
+
+/// What the import question calls a key of [`crate::settings_transfer::PROGRAM_KEYS`].
+fn program_key_name(_key: &str) -> &'static str {
+    t!("Düzenleyici")
 }
 
 /// "Local drives' file names are kept in an index … · C:\ 2.1 million entries, 84 MB · E:\ indexing…"

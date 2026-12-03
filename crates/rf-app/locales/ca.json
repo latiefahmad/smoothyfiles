@@ -991,5 +991,10 @@
  "f8634147": "Afegeix a la secció Unitats",
  "36613af3": "Elimina de la secció Unitats",
  "bd3c41cf": "Obre la Configuració i la Paperera en una pestanya nova",
- "32e6819a": "La carpeta oberta es queda on és. Des de l'Inici o des d'una de les dues pàgines s'obren a la mateixa pestanya."
+ "32e6819a": "La carpeta oberta es queda on és. Des de l'Inici o des d'una de les dues pàgines s'obren a la mateixa pestanya.",
+ "c7914106": "Aquest fitxer també canvia els programes que inicia smoothyfiles. Accepta'ls només si confies en el fitxer:",
+ "37def16a": "Agafa'ls també",
+ "e3206357": "Mantén les meves",
+ "af996016": "Filtra aquesta carpeta",
+ "89ba9e89": "Mostra les miniatures també a la disposició Llista"
 }

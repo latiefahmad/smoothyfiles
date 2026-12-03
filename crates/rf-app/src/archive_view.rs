@@ -211,6 +211,12 @@ pub fn split(path: &Path) -> Option<(PathBuf, PathBuf)> {
     None
 }
 
+/// [`split`] for an item somewhere inside an archive: None for the archive file itself (which
+/// splits as its own root, with an empty inner path).
+pub fn split_inside(path: &Path) -> Option<(PathBuf, PathBuf)> {
+    split(path).filter(|(_, inner)| !inner.as_os_str().is_empty())
+}
+
 type Listing = Arc<Vec<rf_archive::ArchiveEntry>>;
 
 static LISTINGS: Mutex<Option<HashMap<PathBuf, (i64, Listing)>>> = Mutex::new(None);
@@ -287,6 +293,16 @@ pub(crate) fn temp_root() -> PathBuf {
 /// returns where each one landed, in order. Only the selected members are decoded; paths that
 /// exist on disk pass through unchanged.
 pub fn extract_items(paths: &[PathBuf], cancelled: &dyn Fn() -> bool, progress: &mut dyn FnMut(rf_archive::Progress)) -> anyhow::Result<Vec<PathBuf>> {
+    extract_items_max(paths, None, cancelled, progress)
+}
+
+/// The most a copy made without the user asking for it (the preview pane, DirectLook following
+/// the selection) may write: a member whose stream is far bigger than its header says is stopped
+/// there (a private security report: such a copy could fill TEMP).
+const AUTO_COPY_MAX: u64 = PREVIEW_EXTRACT_RESTED_MAX + (64 << 20);
+
+/// [`extract_items`] with a limit on the bytes written (see `rf_archive::Options::max_bytes`).
+pub fn extract_items_max(paths: &[PathBuf], max_bytes: Option<u64>, cancelled: &dyn Fn() -> bool, progress: &mut dyn FnMut(rf_archive::Progress)) -> anyhow::Result<Vec<PathBuf>> {
     let mut out: Vec<PathBuf> = paths.to_vec();
     // archive → (indexes into `paths`, inner paths)
     let mut groups: Vec<(PathBuf, Vec<usize>, Vec<PathBuf>)> = Vec::new();
@@ -311,6 +327,7 @@ pub fn extract_items(paths: &[PathBuf], cancelled: &dyn Fn() -> bool, progress: 
         let dir = temp_root().join(format!("{stem}-{stamp:x}{n}"));
         let mut opts = options(&archive);
         opts.only = inners.iter().map(|p| p.to_string_lossy().replace('\\', "/")).collect();
+        opts.max_bytes = max_bytes;
         if let Err(e) = rf_archive::extract_with(&archive, &dir, &opts, progress, cancelled) {
             let _ = std::fs::remove_dir_all(&dir);
             return Err(e);
@@ -438,7 +455,7 @@ pub fn real_copy_with(path: &Path, cancelled: &dyn Fn() -> bool) -> Option<PathB
     if let Some(p) = LOOK_COPIES.lock().unwrap().as_ref().and_then(|m| m.get(&key).cloned()).filter(|p| p.exists()) {
         return Some(p);
     }
-    match extract_items(&[path.to_path_buf()], cancelled, &mut |_| {}) {
+    match extract_items_max(&[path.to_path_buf()], Some(AUTO_COPY_MAX), cancelled, &mut |_| {}) {
         Ok(mut v) => {
             let p = v.pop()?;
             let mut g = LOOK_COPIES.lock().unwrap();
@@ -503,6 +520,23 @@ fn names(paths: &[PathBuf]) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// #11: a .zip file itself is not an item inside an archive (deleting it asked to delete ""
+    /// from inside it); its entries are.
+    #[test]
+    fn an_archive_is_not_inside_itself() {
+        let dir = std::env::temp_dir().join(format!("rf-av-inside-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let zip = dir.join("paket.zip");
+        // an empty ZIP (its end record): the path rules look at the name and that it is a file
+        let mut eocd = b"PK\x05\x06".to_vec();
+        eocd.resize(22, 0);
+        std::fs::write(&zip, eocd).unwrap();
+        assert!(split(&zip).is_some_and(|(_, inner)| inner.as_os_str().is_empty()), "the root still splits");
+        assert_eq!(split_inside(&zip), None);
+        assert_eq!(split_inside(&zip.join("a.txt")), Some((zip.clone(), PathBuf::from("a.txt"))));
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
 
     #[test]
     fn the_pane_extracts_small_members_at_once_big_ones_after_a_rest_and_huge_ones_only_when_asked() {

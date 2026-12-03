@@ -991,5 +991,10 @@
  "f8634147": "Añadir a la sección Unidades",
  "36613af3": "Quitar de la sección Unidades",
  "bd3c41cf": "Abrir Configuración y la Papelera de reciclaje en una pestaña nueva",
- "32e6819a": "La carpeta abierta se queda donde está. Desde Inicio o desde una de las dos páginas se abren en la misma pestaña."
+ "32e6819a": "La carpeta abierta se queda donde está. Desde Inicio o desde una de las dos páginas se abren en la misma pestaña.",
+ "c7914106": "Este archivo también cambia los programas que inicia smoothyfiles. Acéptalos solo si confías en el archivo:",
+ "37def16a": "Aceptar también",
+ "e3206357": "Mantener los míos",
+ "af996016": "Filtrar esta carpeta",
+ "89ba9e89": "Mostrar miniaturas también en el diseño Lista"
 }

@@ -121,6 +121,7 @@ pub fn main() {
     });
 
     gpui_kit::application().with_assets(gpui_kit::assets::AllAssets).run(move |cx| {
+        rf_win::shell::mark_ui_thread();
         gpui_kit::init(cx);
         // smoothyfiles'ın ayarları: yalnız dil, tema, tarih biçimi için okunur, asla yazılmaz
         cx.set_global(crate::settings::Settings::load());

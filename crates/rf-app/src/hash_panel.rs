@@ -15,7 +15,7 @@ use std::time::{Duration, Instant};
 use futures::StreamExt;
 use futures::channel::mpsc;
 use gpui_kit::assets::IconName as L;
-use gpui_kit::component::input::{Input, InputEvent, InputState};
+use gpui_kit::component::input::{InputEvent, InputState};
 use gpui_kit::component::{Icon, h_flex, v_flex};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
@@ -210,6 +210,14 @@ fn normalize(s: &str) -> String {
     t.strip_prefix("0x").map(str::to_string).unwrap_or(t)
 }
 
+/// How a pasted hash differs from the computed one, character by character, for showing it: each place holds the pasted character
+/// (or `None` where the paste is shorter) and whether it differs from the computed one there. A pasted hash longer than the computed
+/// one has its extra characters marked as different.
+fn diff_marks(computed: &str, typed: &str) -> Vec<(Option<char>, bool)> {
+    let (a, b): (Vec<char>, Vec<char>) = (computed.chars().collect(), typed.chars().collect());
+    (0..a.len().max(b.len())).map(|i| (b.get(i).copied(), a.get(i) != b.get(i))).collect()
+}
+
 impl Render for HashPanel {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         self.ensure_inputs(window, cx);
@@ -355,16 +363,41 @@ impl Render for HashPanel {
                         h_flex()
                             .gap_1()
                             .items_center()
-                            .child(div().flex_1().min_w_0().child(Input::new(&self.compare[i])))
+                            .child(div().flex_1().min_w_0().child(crate::text_menu::input(&self.compare[i])))
                             .children(verdict.map(|ok| {
                                 Icon::new(if ok { L::CircleCheck } else { L::CircleX })
                                     .size(px(18.))
                                     .text_color(if ok { green } else { p.danger })
                             })),
-                    ),
+                    )
+                    // where a pasted hash differs: its characters, the different ones in red, missing ones as a faint dot
+                    .when(verdict == Some(false), |c| {
+                        let marks = diff_marks(value.as_deref().unwrap_or_default(), &typed);
+                        c.child(h_flex().flex_wrap().text_xs().font_family("Consolas").children(marks.into_iter().map(|(ch, differs)| {
+                            let shown = ch.map_or_else(|| "·".to_string(), |c| c.to_string());
+                            div().child(shown).text_color(match (ch, differs) {
+                                (None, _) => p.text_tertiary,
+                                (Some(_), true) => p.danger,
+                                (Some(_), false) => p.text_secondary,
+                            })
+                        })))
+                    }),
             );
         }
 
         v_flex().w_full().gap_3().p_3().child(header).child(status).child(rows)
+    }
+}
+
+#[cfg(test)]
+mod diff_tests {
+    #[test]
+    fn the_places_that_differ_are_marked_and_missing_ones_are_empty() {
+        let m = super::diff_marks("abcd", "abxd");
+        assert_eq!(m, vec![(Some('a'), false), (Some('b'), false), (Some('x'), true), (Some('d'), false)]);
+        let short = super::diff_marks("abcd", "ab");
+        assert_eq!(short, vec![(Some('a'), false), (Some('b'), false), (None, true), (None, true)]);
+        let long = super::diff_marks("ab", "abz");
+        assert_eq!(long, vec![(Some('a'), false), (Some('b'), false), (Some('z'), true)]);
     }
 }

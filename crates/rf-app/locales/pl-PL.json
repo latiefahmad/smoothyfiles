@@ -991,5 +991,10 @@
  "f8634147": "Dodaj do sekcji Dyski",
  "36613af3": "Usuń z sekcji Dyski",
  "bd3c41cf": "Otwieraj Ustawienia i Kosz na nowej karcie",
- "32e6819a": "Otwarty folder zostaje na miejscu. Ze strony głównej lub z jednej z tych dwóch stron otwierają się na tej samej karcie."
+ "32e6819a": "Otwarty folder zostaje na miejscu. Ze strony głównej lub z jednej z tych dwóch stron otwierają się na tej samej karcie.",
+ "c7914106": "Ten plik zmienia także programy uruchamiane przez smoothyfiles. Przyjmij je tylko, jeśli ufasz plikowi:",
+ "37def16a": "Przyjmij także te",
+ "e3206357": "Zachowaj moje",
+ "af996016": "Filtruj ten folder",
+ "89ba9e89": "Pokaż miniatury także w układzie Lista"
 }

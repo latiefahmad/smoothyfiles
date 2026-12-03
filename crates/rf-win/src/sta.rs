@@ -24,6 +24,8 @@ struct ShellThread {
 }
 
 static THREAD: OnceLock<ShellThread> = OnceLock::new();
+/// The thread of [`run_preview`]: a dedicated STA for `preview_host` (preview handlers and MFPlay).
+static PREVIEW_THREAD: OnceLock<ShellThread> = OnceLock::new();
 const WM_RUN: u32 = WM_APP + 1;
 
 thread_local! {
@@ -45,7 +47,8 @@ unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) 
 }
 
 fn drain(hwnd: HWND) {
-    let Some(t) = THREAD.get() else { return };
+    // (all STA threads share this window procedure: the window says whose queue it is)
+    let Some(t) = [THREAD.get(), PREVIEW_THREAD.get()].into_iter().flatten().find(|t| t.hwnd == hwnd.0 as isize) else { return };
     loop {
         let job = t.queue.lock().pop_front();
         match job {
@@ -55,10 +58,10 @@ fn drain(hwnd: HWND) {
     }
 }
 
-fn start() -> ShellThread {
+fn start(name: &str) -> ShellThread {
     let (tx, rx) = std::sync::mpsc::channel::<isize>();
     std::thread::Builder::new()
-        .name("rf-shell-sta".into())
+        .name(name.into())
         .spawn(move || unsafe {
             let _ = OleInitialize(None);
             let hinst = GetModuleHandleW(None).unwrap_or_default();
@@ -99,7 +102,23 @@ fn start() -> ShellThread {
 
 /// Runs `f` on the shell STA thread. `f` receives the hidden owner window.
 pub fn run(f: impl FnOnce(HWND) + Send + 'static) {
-    let t = THREAD.get_or_init(start);
+    let t = THREAD.get_or_init(|| start("rf-shell-sta"));
+    t.queue.lock().push_back(Box::new(f));
+    unsafe {
+        let _ = PostMessageW(Some(HWND(t.hwnd as *mut _)), WM_RUN, WPARAM(0), LPARAM(0));
+    }
+}
+
+/// Runs `f` on the preview STA thread: a dedicated OLE STA thread with its own message pump for
+/// `preview_host` (Windows preview handlers and Media Foundation playback).
+///
+/// WHY (issue 471): `preview_host`'s popup window is owned by the app's UI window. Sharing
+/// `rf-shell-sta` meant any slow shell job (context menus, property handlers) stalled the preview
+/// window's message pump while Windows synchronously sent cross-thread activation/Z-order messages
+/// from the UI window to its owned popup — and conversely a slow preview handler blocked unrelated
+/// shell work.
+pub fn run_preview(f: impl FnOnce(HWND) + Send + 'static) {
+    let t = PREVIEW_THREAD.get_or_init(|| start("rf-preview-sta"));
     t.queue.lock().push_back(Box::new(f));
     unsafe {
         let _ = PostMessageW(Some(HWND(t.hwnd as *mut _)), WM_RUN, WPARAM(0), LPARAM(0));

@@ -434,6 +434,8 @@ mod tests {
         assert_eq!(items_selected(2), "2 items selected");
         assert_eq!(pct(53.), "53%");
         assert_eq!(td("Klasör bulunamadı: C:/x"), "Folder not found: C:/x");
+        assert_eq!(td("Silinecek öğe yok"), "Nothing to delete");
+        assert_eq!(td("Arşiv hasarlı olabilir; yeniden indirmeyi deneyin. Bozuk çıktı (sağlama tutmuyor): x"), "The archive may be damaged; try downloading it again. Corrupt output (checksum mismatch): x");
         assert_eq!(td("kullanıcı dosyası.txt"), "kullanıcı dosyası.txt");
         assert_eq!(rf_core::format::size(1536), "1.50 KB");
         // every locale file: readable, and a missing text falls back to English

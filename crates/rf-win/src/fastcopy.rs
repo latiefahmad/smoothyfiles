@@ -1071,7 +1071,8 @@ fn check(pairs: &[(PathBuf, PathBuf)], mode: Verify, tracker: &Tracker) -> Vec<P
     }
     let next = AtomicUsize::new(0);
     let bad = Mutex::new(Vec::new());
-    let threads = std::thread::available_parallelism().map_or(4, |n| n.get()).clamp(2, 8);
+    // (reading both copies back: as many at once as the copy itself took, a spinning disk one)
+    let threads = pairs.first().map_or(2, |(a, b)| threads_for(std::slice::from_ref(a), b)).min(8);
     std::thread::scope(|s| {
         for _ in 0..threads {
             s.spawn(|| {
@@ -1173,8 +1174,9 @@ fn same_volume(a: &Path, b: &Path) -> bool {
     root(a).is_some() && root(a) == root(b)
 }
 
-/// Parallel copies pay off on SSDs; a spinning disk on either side only seeks more with
-/// many at once, and network shares and USB sticks like a moderate number.
+/// Parallel copies pay off on SSDs. A spinning disk on either side copies ONE file at a time: two at once already make its head
+/// jump between them, and the copy turns from sequential into random reads (issue 679: an HDD and an HDD-backed NAS were much slower
+/// than Explorer). Network shares (whose disks we can't ask about) and USB sticks take two.
 fn threads_for(sources: &[PathBuf], dest: &Path) -> usize {
     let cores = std::thread::available_parallelism().map_or(4, |n| n.get());
     let paths = sources.iter().map(PathBuf::as_path).chain(std::iter::once(dest));
@@ -1187,13 +1189,13 @@ fn threads_for(sources: &[PathBuf], dest: &Path) -> usize {
             continue;
         }
         match crate::drives::seek_penalty(p) {
-            Some(true) => return 2,
+            Some(true) => return 1,
             Some(false) => {}
             None => slow = true,
         }
         slow |= crate::drives::is_removable(p);
     }
-    if slow { 4 } else { cores.clamp(4, 16) }
+    if slow { 2 } else { cores.clamp(4, 16) }
 }
 
 /// The drive (`C:`) or share (`\\server\share`) a path is on, to ask about each once.

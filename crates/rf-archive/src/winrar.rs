@@ -200,7 +200,7 @@ fn run_rar(
     // 0 = success, 1 = warning (e.g. a locked file was skipped; the archive is still valid)
     if code != 0 && code != 1 {
         let _ = std::fs::remove_file(dest);
-        bail!("{} (kod {code})", exit_message(code));
+        bail!("{}: code {code}", exit_message(code));
     }
     ctx.done = total;
     ctx.emit(true);

@@ -278,8 +278,8 @@ impl FolderView {
         }
         // type-specific actions (Files: rotate, set as background, install font, run as administrator)
         if !items.is_empty() && items.iter().all(|p| rf_win::rotate::can_rotate(p) && crate::archive_view::split(p).is_none()) {
-            v.push(Item::action(t!("Sağa döndür"), icon(L::RotateCw), act(me, |v, w, cx| v.rotate_selection(true, w, cx))));
-            v.push(Item::action(t!("Sola döndür"), icon(L::RotateCcw), act(me, |v, w, cx| v.rotate_selection(false, w, cx))));
+            v.push(Item::action(t!("Sağa döndür"), icon(L::RotateCwSquare), act(me, |v, w, cx| v.rotate_selection(true, w, cx))));
+            v.push(Item::action(t!("Sola döndür"), icon(L::RotateCcwSquare), act(me, |v, w, cx| v.rotate_selection(false, w, cx))));
         }
         if items.len() == 1 {
             let p = items[0].clone();
@@ -668,7 +668,7 @@ fn archive_stem(items: &[PathBuf]) -> Option<(PathBuf, String)> {
         } else {
             first.file_stem().map(|s| s.to_string_lossy().into_owned())
         }
-        .unwrap_or_else(|| "Arşiv".into())
+        .unwrap_or_else(|| t!("Arşiv").into())
     } else {
         rf_core::history::display_name(&dir)
     };

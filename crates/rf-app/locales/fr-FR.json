@@ -991,5 +991,10 @@
  "f8634147": "Ajouter à la section Lecteurs",
  "36613af3": "Retirer de la section Lecteurs",
  "bd3c41cf": "Ouvrir les Paramètres et la Corbeille dans un nouvel onglet",
- "32e6819a": "Le dossier ouvert reste en place. Depuis l'Accueil ou l'une des deux pages, ils s'ouvrent dans le même onglet."
+ "32e6819a": "Le dossier ouvert reste en place. Depuis l'Accueil ou l'une des deux pages, ils s'ouvrent dans le même onglet.",
+ "c7914106": "Ce fichier modifie aussi les programmes que smoothyfiles lance. Acceptez-les uniquement si vous faites confiance au fichier :",
+ "37def16a": "Les accepter aussi",
+ "e3206357": "Garder les miens",
+ "af996016": "Filtrer ce dossier",
+ "89ba9e89": "Afficher les miniatures aussi dans la disposition Liste"
 }

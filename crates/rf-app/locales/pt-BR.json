@@ -991,5 +991,10 @@
  "f8634147": "Adicionar à seção Unidades",
  "36613af3": "Remover da seção Unidades",
  "bd3c41cf": "Abrir Configurações e a Lixeira em uma nova guia",
- "32e6819a": "A pasta aberta fica onde está. A partir do Início ou de uma das duas páginas, elas abrem na mesma guia."
+ "32e6819a": "A pasta aberta fica onde está. A partir do Início ou de uma das duas páginas, elas abrem na mesma guia.",
+ "c7914106": "Este arquivo também altera os programas que o smoothyfiles inicia. Aceite-os apenas se confiar no arquivo:",
+ "37def16a": "Aceitar também",
+ "e3206357": "Manter os meus",
+ "af996016": "Filtrar esta pasta",
+ "89ba9e89": "Mostrar miniaturas também no layout Lista"
 }

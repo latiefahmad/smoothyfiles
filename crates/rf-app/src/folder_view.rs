@@ -8,7 +8,7 @@ use std::collections::HashSet;
 use std::path::PathBuf;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::time::Instant;
+use std::time::{Duration, Instant};
 
 use futures::StreamExt;
 use futures::channel::mpsc;
@@ -111,6 +111,14 @@ struct Marquee {
     start: Point<Pixels>,
     cur: Point<Pixels>,
     base: HashSet<u32>,
+}
+
+/// A wheel click's auto-scroll (see [`FolderView::begin_autoscroll`]).
+struct AutoScroll {
+    /// Where the wheel was clicked, in the window.
+    anchor: Point<Pixels>,
+    handle: ScrollHandle,
+    began: Instant,
 }
 
 pub enum FolderEvent {
@@ -465,6 +473,8 @@ pub struct FolderView {
     load_started: Instant,
     _load_task: Option<Task<()>>,
     scroll: UniformListScrollHandle,
+    /// A wheel click's auto-scroll while it runs (see [`FolderView::begin_autoscroll`]).
+    autoscroll: Option<AutoScroll>,
     pub focus: FocusHandle,
     /// Re-select this name after the next load (e.g. after going up a level).
     reselect: Option<String>,
@@ -528,6 +538,8 @@ pub struct FolderView {
     center_reselect: bool,
     /// The scroll offset the folder being returned to stood at (`return_to_place`), applied where `reselect` is.
     remembered_offset: Option<Pixels>,
+    /// Back or Up into a folder with nothing to select in it: the folder and where its list stood, applied once it is listed.
+    place_back: Option<(PathBuf, Pixels)>,
     _git_task: Option<Task<()>>,
     /// When git status was last asked for, and a later ask waiting (changes coming in fast).
     git_last: Option<Instant>,
@@ -589,7 +601,9 @@ impl FolderView {
             view_mode: match prefs.default_view {
                 // Adaptive starts in details and switches once the listing shows a media folder
                 crate::settings::DefaultView::Details | crate::settings::DefaultView::Adaptive => ViewMode::Details,
-                crate::settings::DefaultView::Grid => ViewMode::Grid,
+                crate::settings::DefaultView::Grid
+                | crate::settings::DefaultView::List
+                | crate::settings::DefaultView::Cards => ViewMode::Grid,
                 crate::settings::DefaultView::Columns => ViewMode::Columns,
             },
             grid_cols: 1,
@@ -639,6 +653,7 @@ impl FolderView {
             load_started: Instant::now(),
             _load_task: None,
             scroll: UniformListScrollHandle::new(),
+            autoscroll: None,
             focus: cx.focus_handle(),
             reselect: None,
             rename_after_load: false,
@@ -680,6 +695,7 @@ impl FolderView {
             scroll_memory: Vec::new(),
             center_reselect: false,
             remembered_offset: None,
+            place_back: None,
             _git_task: None,
             git_last: None,
             git_soon: None,
@@ -775,17 +791,22 @@ impl FolderView {
         }
     }
 
-    /// The folder being returned to (Back, Up) gets its remembered place, and the folder one came out of is brought to the middle
-    /// when there is none. Only with a folder to select there (`reselect`), which is where the place is applied.
+    /// The folder being returned to (Back, Up) gets its remembered place, and the folder one came out of (`reselect`) is brought to
+    /// the middle when there is none. The place is kept also with "Select the previous folder when going up" off, when nothing is
+    /// selected there (issue 668: back in a long folder, the list started at the top again).
     fn return_to_place(&mut self, to: &Location) {
         // (the columns layout keeps each column's own place: `col_scrolls`)
-        if self.reselect.is_none() || self.view_mode == ViewMode::Columns {
+        if self.view_mode == ViewMode::Columns {
             return;
         }
         let remembered = to.path().and_then(|p| self.scroll_memory.iter().rev().find(|(q, _)| q == p)).map(|(_, y)| *y);
         // the remembered offset is applied where `reselect` is applied (`apply_reselect`)
-        self.remembered_offset = remembered;
-        self.center_reselect = remembered.is_none();
+        if self.reselect.is_some() {
+            self.remembered_offset = remembered;
+        } else {
+            self.place_back = to.path().map(std::path::Path::to_path_buf).zip(remembered);
+        }
+        self.center_reselect = self.reselect.is_some() && remembered.is_none();
     }
 
     /// After going back: the folder one came out of is selected in the folder it is in and scrolled into view, as it is after
@@ -1735,6 +1756,15 @@ impl FolderView {
                 self.center_reselect = false;
                 self.remembered_offset = None;
             }
+        } else if !self.visible.is_empty()
+            && let Some((dir, y)) = self.place_back.take()
+            && self.location().path() == Some(dir.as_path())
+        {
+            // back in a folder with nothing to select in it: where the list stood (see `return_to_place`)
+            let base = self.scroll.0.borrow().base_handle.clone();
+            let mut o = base.offset();
+            o.y = y;
+            base.set_offset(o);
         }
         let _ = cx;
     }
@@ -1955,7 +1985,9 @@ impl FolderView {
         let group = ["none", "name", "type", "modified", "size"][l.group.min(4) as usize].to_string();
         crate::settings::update(cx, move |s| {
             s.default_view = match l.view {
-                1 | 3 | 4 => DefaultView::Grid,
+                1 => DefaultView::Grid,
+                3 => DefaultView::Cards,
+                4 => DefaultView::List,
                 2 => DefaultView::Columns,
                 _ => DefaultView::Details,
             };
@@ -2012,6 +2044,8 @@ impl FolderView {
                     view: match s.default_view {
                         crate::settings::DefaultView::Grid => 1,
                         crate::settings::DefaultView::Columns => 2,
+                        crate::settings::DefaultView::Cards => 3,
+                        crate::settings::DefaultView::List => 4,
                         _ => 0,
                     },
                     sort: s.default_sort,
@@ -2137,13 +2171,15 @@ impl FolderView {
     // ---------- selection ----------
 
     /// Tab / Shift+Tab while an item is being renamed: the name is applied and the next (previous) item's name is edited, as in
-    /// Explorer (issue 395). Not past the last or the first item, and not on while a question or a notice about the name is
-    /// showing. False when nothing is being renamed.
+    /// Explorer (issue 395). The list goes round: Tab on the last item comes to the first, Shift+Tab on the first to the last, as
+    /// Windows Explorer's rename box does. With a single item there is nowhere to go and the name is just applied. Not on while a
+    /// question or a notice about the name is showing. False when nothing is being renamed.
     pub(crate) fn rename_step(&mut self, forward: bool, window: &mut Window, cx: &mut Context<Self>) -> bool {
         let Some((ei, _)) = self.renaming.as_ref() else { return false };
         let ei = *ei;
         let Some(vi) = self.visible.iter().position(|&i| i == ei) else { return false };
-        let next = if forward { Some(vi + 1).filter(|&n| n < self.visible.len()) } else { vi.checked_sub(1) };
+        let len = self.visible.len();
+        let next = (len > 1).then(|| if forward { (vi + 1) % len } else { (vi + len - 1) % len });
         let next_ei = next.map(|n| self.visible[n]);
         let quiet = self.commit_rename_quietly(window, cx);
         let Some(next_ei) = next_ei.filter(|_| quiet) else { return true };
@@ -2249,9 +2285,25 @@ impl FolderView {
         cx.notify();
     }
 
+    /// One size step bigger (`delta` > 0) or smaller, as Explorer's Ctrl+wheel goes: Details, List, then the grid from its smallest
+    /// size up, and back down the same way.
     pub fn zoom(&mut self, delta: i32, cx: &mut Context<Self>) {
+        let list = self.view_mode == ViewMode::Grid && self.grid_style == GridStyle::List;
         if self.view_mode != ViewMode::Grid || self.grid_style != GridStyle::Tiles {
-            self.set_view_mode(ViewMode::Grid, cx);
+            if delta > 0 {
+                if self.view_mode == ViewMode::Details {
+                    self.set_layout(ViewMode::Grid, GridStyle::List, cx);
+                } else {
+                    self.grid_size = 0;
+                    self.set_view_mode(ViewMode::Grid, cx);
+                }
+            } else if list {
+                self.set_view_mode(ViewMode::Details, cx);
+            }
+            return;
+        }
+        if delta < 0 && self.grid_size == 0 {
+            self.set_layout(ViewMode::Grid, GridStyle::List, cx);
             return;
         }
         let n = (self.grid_size as i32 + delta).clamp(0, GRID_SIZES.len() as i32 - 1) as u8;
@@ -2270,13 +2322,15 @@ impl FolderView {
             return;
         }
         let rows = ROW_SIZES.len() as i32;
-        let last = rows + GRID_SIZES.len() as i32 - 1;
+        let list = rows;
+        let tiles = rows + 1;
+        let last = rows + GRID_SIZES.len() as i32;
         let pos = match self.view_mode {
             ViewMode::Columns => return,
             ViewMode::Details => self.row_size as i32,
-            ViewMode::Grid if self.grid_style == GridStyle::Tiles => rows + self.grid_size as i32,
-            // another grid look enters the ladder as its smallest size
-            ViewMode::Grid => rows,
+            ViewMode::Grid if self.grid_style == GridStyle::Tiles => tiles + self.grid_size as i32,
+            // another grid look enters the ladder at List
+            ViewMode::Grid => list,
         };
         let next = (pos + if grow { 1 } else { -1 }).clamp(0, last);
         if next == pos {
@@ -2287,11 +2341,15 @@ impl FolderView {
                 self.set_layout(ViewMode::Details, self.grid_style, cx);
             }
             self.row_size = next as u8;
+        } else if next == list {
+            if self.view_mode != ViewMode::Grid || self.grid_style != GridStyle::List {
+                self.set_layout(ViewMode::Grid, GridStyle::List, cx);
+            }
         } else {
             if self.view_mode != ViewMode::Grid || self.grid_style != GridStyle::Tiles {
                 self.set_layout(ViewMode::Grid, GridStyle::Tiles, cx);
             }
-            self.grid_size = (next - rows) as u8;
+            self.grid_size = (next - tiles) as u8;
         }
         // a mode change remembers itself; the size lands in the folder's layout too
         self.remember_layout(cx);
@@ -2341,19 +2399,32 @@ impl FolderView {
                 let selected = self.selected.contains(&ei);
                 let cat = icons::category(e);
                 let dim = e.is_hidden() || e.is_cloud_placeholder();
-                // Settings → "Show thumbnails" off: the file type's icon instead of a preview
-                let thumbs_on = cx.global::<crate::settings::Settings>().show_thumbnails;
+                // Settings → "Show thumbnails" off (or, for the List layout alone, its "in the List layout too"): the file type's
+                // icon instead of a preview
+                let thumbs_on = {
+                    let s = cx.global::<crate::settings::Settings>();
+                    s.show_thumbnails && (style != GridStyle::List || s.list_thumbnails)
+                };
                 let thumb = self.parent_of(ei).map(|d| d.to_path_buf()).and_then(|d| {
                     self.images.update(cx, |c, cx| if thumbs_on { c.thumbnail(&d, e, thumb_px, cx) } else { c.icon(&d, e, cx) })
                 });
                 let is_thumb = icons::has_thumbnail(e);
                 let visual: AnyElement = Self::link_arrow(
                     match thumb {
-                        Some(im) => img(im)
-                            .size(visual_px)
-                            .object_fit(ObjectFit::Contain)
-                            .when(is_thumb, |i| i.rounded(px(4.)))
-                            .into_any_element(),
+                        Some(im) => {
+                            // The picture's own proportions, fitted to the square box by hand: a portrait picture (a phone's video) kept
+                            // the box's width and took its height from its proportions, out of the tile.
+                            let size = im.size(0);
+                            let (iw, ih) = ((size.width.0 as f32).max(1.0), (size.height.0 as f32).max(1.0));
+                            let (fw, fh) = if iw >= ih { (visual_px, visual_px * (ih / iw)) } else { (visual_px * (iw / ih), visual_px) };
+                            img(im)
+                                .w(fw)
+                                .h(fh)
+                                .flex_shrink_0()
+                                .object_fit(ObjectFit::Contain)
+                                .when(is_thumb, |i| i.rounded(px(4.)))
+                                .into_any_element()
+                        }
                         None => Icon::new(icons::icon_for(cat))
                             .size(visual_px * 0.6)
                             .text_color(theme::kind_color(cat, p.dark))
@@ -2375,7 +2446,7 @@ impl FolderView {
                         .border_1()
                         .border_color(p.accent)
                         .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
-                        .child(gpui_kit::component::input::Input::new(&inp).appearance(false).small().px_1().text_xs().text_center())
+                        .child(crate::text_menu::input(&inp).appearance(false).small().px_1().text_xs().text_center())
                         .into_any_element(),
                     None => div()
                         .w_full()
@@ -2396,33 +2467,22 @@ impl FolderView {
                     f
                 });
                 let name_text = SharedString::from(shown_name(e, show_ext));
-                let base = match style {
-                    GridStyle::Tiles => v_flex().p_1().gap_1().items_center().child(div().size(visual_px + px(4.)).flex().items_center().justify_center().child(visual)).child(label),
-                    GridStyle::Cards => h_flex()
-                        .px_2()
-                        .gap_3()
-                        .items_center()
-                        .child(div().size(visual_px + px(4.)).flex_shrink_0().flex().items_center().justify_center().child(visual))
-                        .child(
-                            v_flex()
-                                .flex_1()
-                                .min_w_0()
-                                .gap_0p5()
-                                .child(div().text_sm().font_weight(FontWeight::MEDIUM).whitespace_nowrap().overflow_hidden().text_ellipsis().when(dim, |d| d.opacity(0.6)).on_mouse_down(MouseButton::Left, cx.listener(|this, _: &MouseDownEvent, _, _| this.name_hit = true)).child(name_text.clone()))
-                                .children(facts.unwrap_or_default().into_iter().map(|t| div().text_xs().text_color(p.text_secondary).whitespace_nowrap().overflow_hidden().text_ellipsis().child(t))),
-                        ),
-                    GridStyle::List => h_flex()
-                        .px_2()
-                        .gap_2()
-                        .items_center()
-                        .child(div().size(visual_px).flex_shrink_0().flex().items_center().justify_center().child(visual))
-                        .child(div().flex_1().min_w_0().text_sm().whitespace_nowrap().overflow_hidden().text_ellipsis().when(dim, |d| d.opacity(0.6)).on_mouse_down(MouseButton::Left, cx.listener(|this, _: &MouseDownEvent, _, _| this.name_hit = true)).child(name_text.clone())),
-                };
                 let renaming_here = self.renaming.as_ref().is_some_and(|(i, _)| *i == ei);
+                // Settings › "Show checkboxes when selecting items" in every layout, not only Details
+                let show_checkboxes = cx.global::<crate::settings::Settings>().show_checkboxes;
+                let list_check = (show_checkboxes && style == GridStyle::List).then(|| self.selection_check(vi, selected, "cellgrp", &p, cx));
+                let corner_check = (show_checkboxes && !renaming_here && style != GridStyle::List).then(|| self.selection_check(vi, selected, "cellgrp", &p, cx));
                 let base = if style != GridStyle::Tiles && renaming_here {
-                    // the rename box replaces the name line
+                    // the rename box replaces the name line; the picture stays where it was
                     let inp = self.renaming.as_ref().map(|(_, i)| i.clone()).unwrap();
-                    h_flex().px_2().gap_2().items_center().child(div().size(visual_px).flex_shrink_0()).child(
+                    let icon_box = if style == GridStyle::Cards { visual_px + px(4.) } else { visual_px };
+                    h_flex()
+                        .px_2()
+                        .map(|d| if style == GridStyle::Cards { d.gap_3() } else { d.gap_2() })
+                        .items_center()
+                        .children(list_check)
+                        .child(div().size(icon_box).flex_shrink_0().flex().items_center().justify_center().child(visual))
+                        .child(
                         // the box grows to the left (border + padding) so the text keeps its place
                         div()
                             .flex_1()
@@ -2434,18 +2494,44 @@ impl FolderView {
                             .border_1()
                             .border_color(p.accent)
                             .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
-                            .child(gpui_kit::component::input::Input::new(&inp).appearance(false).small().px_0()),
+                            .child(crate::text_menu::input(&inp).appearance(false).small().px_0()),
                     )
                 } else {
-                    base
+                    match style {
+                        GridStyle::Tiles => v_flex().p_1().gap_1().items_center().child(div().size(visual_px + px(4.)).flex().items_center().justify_center().child(visual)).child(label),
+                        GridStyle::Cards => h_flex()
+                            .px_2()
+                            .gap_3()
+                            .items_center()
+                            .child(div().size(visual_px + px(4.)).flex_shrink_0().flex().items_center().justify_center().child(visual))
+                            .child(
+                                v_flex()
+                                    .flex_1()
+                                    .min_w_0()
+                                    .gap_0p5()
+                                    .child(div().text_sm().font_weight(FontWeight::MEDIUM).whitespace_nowrap().overflow_hidden().text_ellipsis().when(dim, |d| d.opacity(0.6)).on_mouse_down(MouseButton::Left, cx.listener(|this, _: &MouseDownEvent, _, _| this.name_hit = true)).child(name_text.clone()))
+                                    .children(facts.unwrap_or_default().into_iter().map(|t| div().text_xs().text_color(p.text_secondary).whitespace_nowrap().overflow_hidden().text_ellipsis().child(t))),
+                            ),
+                        GridStyle::List => h_flex()
+                            .px_2()
+                            .gap_2()
+                            .items_center()
+                            .children(list_check)
+                            .child(div().size(visual_px).flex_shrink_0().flex().items_center().justify_center().child(visual))
+                            .child(div().flex_1().min_w_0().text_sm().whitespace_nowrap().overflow_hidden().text_ellipsis().when(dim, |d| d.opacity(0.6)).on_mouse_down(MouseButton::Left, cx.listener(|this, _: &MouseDownEvent, _, _| this.name_hit = true)).child(name_text.clone())),
+                    }
                 };
                 let cell = base
                     .id(("cell", vi))
+                    .group("cellgrp")
                     .w(tile_w)
                     .h(row_h - px(4.))
+                    .when_some(corner_check, |d, c| d.relative().child(div().absolute().top(px(5.)).left(px(5.)).child(c)))
                     .rounded(theme::RADIUS)
                     // tiles: quiet fill + a thin accent outline (a pill would read as a crop)
-                    .when(selected, |d| d.bg(p.selection).border_1().border_color(p.selection_border))
+                    // (while it is renamed the text box's frame is the only one: two frames, one inside the other)
+                    .when(selected && !renaming_here, |d| d.bg(p.selection).border_1().border_color(p.selection_border))
+                    .when(selected && renaming_here, |d| d.bg(p.selection).border_1().border_color(transparent_black()))
                     .when(!selected, |d| d.border_1().border_color(transparent_black()))
                     .when(!selected, |d| d.hover(|s| s.bg(p.hover)))
                     .on_mouse_down(
@@ -2469,6 +2555,37 @@ impl FolderView {
             out.push(r.into_any_element());
         }
         out
+    }
+
+    /// Settings › "Show checkboxes when selecting items": the box of item `vi`, ticked while it is selected, shown while the pointer
+    /// is over its row or tile (`group`); a press on it adds the item to the selection or takes it out.
+    fn selection_check(&self, vi: usize, selected: bool, group: &'static str, p: &Palette, cx: &mut Context<Self>) -> Stateful<Div> {
+        div()
+            .id(("chk", vi))
+            .size(px(16.))
+            .flex_shrink_0()
+            .flex()
+            .items_center()
+            .justify_center()
+            .rounded(px(4.))
+            .border_1()
+            .when(selected, |d| d.bg(p.accent).border_color(p.accent))
+            // (a field of its own behind the empty box: on a picture's thumbnail an empty outline alone was lost)
+            .when(!selected, |d| d.bg(p.card_bg).border_color(p.text_tertiary).invisible().group_hover(group, |s| s.visible()))
+            .when(selected, |d| d.child(Icon::new(L::Check).size(px(11.)).text_color(p.accent_text)))
+            .on_mouse_down(
+                MouseButton::Left,
+                cx.listener(move |this, _: &MouseDownEvent, _, cx| {
+                    cx.stop_propagation();
+                    let Some(&ei) = this.visible.get(vi) else { return };
+                    if !this.selected.remove(&ei) {
+                        this.selected.insert(ei);
+                    }
+                    this.cursor = Some(vi);
+                    this.anchor = Some(vi);
+                    cx.notify();
+                }),
+            )
     }
 
     fn on_row_mouse_down(&mut self, vi: usize, ev: &MouseDownEvent, window: &mut Window, cx: &mut Context<Self>) {
@@ -2582,7 +2699,64 @@ impl FolderView {
         point(pos.x - b.origin.x - off.x, pos.y - b.origin.y - off.y)
     }
 
+    /// A wheel click (on empty space or a file) starts the locked auto-scroll of Windows' lists: the list scrolls by how far the
+    /// pointer is above or below the spot of the click, until the next click or a key. Held and moved, it ends when the wheel is let
+    /// go. A wheel click on a folder still opens it in a new tab (it stops the press before it gets here). Not in the Columns view or
+    /// the pages of their own.
+    fn begin_autoscroll(&mut self, at: Point<Pixels>, window: &mut Window, cx: &mut Context<Self>) {
+        if self.autoscroll.take().is_some() {
+            cx.notify();
+            return;
+        }
+        let handle = match self.location() {
+            Location::Home | Location::Settings | Location::DiskUsage(_) | Location::RecycleBin => return,
+            _ if self.view_mode == ViewMode::Columns => return,
+            _ => self.scroll.0.borrow().base_handle.clone(),
+        };
+        if handle.max_offset().y <= px(0.) {
+            return;
+        }
+        cx.stop_propagation();
+        self.autoscroll = Some(AutoScroll { anchor: at, handle, began: Instant::now() });
+        cx.notify();
+        cx.spawn_in(window, async move |this, cx| {
+            loop {
+                cx.background_executor().timer(Duration::from_millis(16)).await;
+                if !this.update_in(cx, |v, window, cx| v.autoscroll_tick(window, cx)).unwrap_or(false) {
+                    break;
+                }
+            }
+        })
+        .detach();
+    }
+
+    /// One frame of the auto-scroll: false when it has ended.
+    fn autoscroll_tick(&mut self, window: &mut Window, cx: &mut Context<Self>) -> bool {
+        let Some(a) = &self.autoscroll else { return false };
+        let step = autoscroll_step(f32::from(window.mouse_position().y - a.anchor.y));
+        if step != 0. {
+            let (off, max) = (a.handle.offset(), a.handle.max_offset());
+            let y = (f32::from(off.y) - step).clamp(-f32::from(max.y), 0.);
+            if (y - f32::from(off.y)).abs() > f32::EPSILON {
+                a.handle.set_offset(point(off.x, px(y)));
+                cx.notify();
+            }
+        }
+        true
+    }
+
+    fn end_autoscroll(&mut self, cx: &mut Context<Self>) {
+        if self.autoscroll.take().is_some() {
+            cx.notify();
+        }
+    }
+
     fn begin_marquee(&mut self, ev: &MouseDownEvent) {
+        // (a folder that could not be opened shows a message, not a list: there is nothing to select, and the list's place is
+        // not laid out, so the box was drawn off to one side)
+        if self.error.is_some() {
+            return;
+        }
         let p = self.content_point(ev.position);
         let base = if ev.modifiers.control || ev.modifiers.shift { self.selected.clone() } else { HashSet::new() };
         self.marquee = Some(Marquee { start: p, cur: p, base });
@@ -2645,9 +2819,18 @@ impl FolderView {
             match self.view_mode {
                 ViewMode::Details => {
                     let pad = 4.0;
-                    let h = f32::from(self.row_h());
+                    let rows = if self.grouped() { self.rows.len() } else { n };
+                    // the list's own pitch: it puts row i at i x its height in WHOLE device pixels, so at 175 % a 30 px row is 29.71 px
+                    // apart and 30 drifted by 0.29 px a row, two rows off by row 100
+                    let h = self
+                        .scroll
+                        .0
+                        .borrow()
+                        .last_item_size
+                        .map(|s| f32::from(s.contents.height) / rows.max(1) as f32)
+                        .filter(|h| *h > 1.0)
+                        .unwrap_or_else(|| f32::from(self.row_h()));
                     if y1 >= pad {
-                        let rows = if self.grouped() { self.rows.len() } else { n };
                         let first = ((y0 - pad).max(0.0) / h) as usize;
                         let last = (((y1 - pad) / h) as usize).min(rows - 1);
                         for r in first..=last.max(first).min(rows - 1) {
@@ -3768,7 +3951,7 @@ impl FolderView {
                     .border_1()
                     .border_color(p.accent)
                     .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
-                    .child(gpui_kit::component::input::Input::new(&inp).appearance(false).small().px_0())
+                    .child(crate::text_menu::input(&inp).appearance(false).small().px_0())
                     .into_any_element(),
                 None => div()
                     .min_w_0()
@@ -3817,6 +4000,8 @@ impl FolderView {
                     cx.listener(move |this, _: &MouseDownEvent, _, cx| {
                         let Some(&ei) = this.visible.get(vi) else { return };
                         if this.entries[ei as usize].is_dir() {
+                            // (not the start of a locked auto-scroll too)
+                            cx.stop_propagation();
                             if let Some(p) = this.path_of(ei) {
                                 cx.emit(FolderEvent::OpenInNewTab(Location::Path(p)));
                             }
@@ -3832,35 +4017,7 @@ impl FolderView {
                         .items_center()
                         .overflow_hidden()
                         // Settings → "Show checkboxes when selecting items"
-                        .when(checkboxes, |d| {
-                            d.child(
-                                div()
-                                    .id(("chk", vi))
-                                    .size(px(16.))
-                                    .flex_shrink_0()
-                                    .flex()
-                                    .items_center()
-                                    .justify_center()
-                                    .rounded(px(4.))
-                                    .border_1()
-                                    .when(selected, |d| d.bg(p.accent).border_color(p.accent))
-                                    .when(!selected, |d| d.border_color(p.text_tertiary).invisible().group_hover("rowgrp", |s| s.visible()))
-                                    .when(selected, |d| d.child(Icon::new(L::Check).size(px(11.)).text_color(p.accent_text)))
-                                    .on_mouse_down(
-                                        MouseButton::Left,
-                                        cx.listener(move |this, _: &MouseDownEvent, _, cx| {
-                                            cx.stop_propagation();
-                                            let Some(&ei) = this.visible.get(vi) else { return };
-                                            if !this.selected.remove(&ei) {
-                                                this.selected.insert(ei);
-                                            }
-                                            this.cursor = Some(vi);
-                                            this.anchor = Some(vi);
-                                            cx.notify();
-                                        }),
-                                    ),
-                            )
-                        })
+                        .when(checkboxes, |d| d.child(self.selection_check(vi, selected, "rowgrp", &p, cx)))
                         .child(Self::link_arrow(
                             match &shell_icon {
                                 Some(im) => img(im.clone()).size(px(16.)).into_any_element(),
@@ -3977,9 +4134,46 @@ impl FolderView {
                 // Settings → "Select files and folders on hover"
                 .when(hover_select, |row| {
                     row.on_hover(cx.listener(move |this, on: &bool, _, cx| {
-                        if *on && this.drag_origin.is_none() && this.marquee.is_none() && this.renaming.is_none() {
-                            this.select_only(vi);
-                            cx.notify();
+                        if !*on {
+                            return;
+                        }
+                        let Some(&ei) = this.visible.get(vi) else { return };
+                        // with Ctrl held the item joins the selection, with Shift the selection runs from the anchor to it, as in
+                        // Explorer's "point to select" (issue 101: each hover replaced the selection)
+                        let (ctrl, shift, mouse_down) = unsafe {
+                            use windows::Win32::UI::Input::KeyboardAndMouse::{GetKeyState, VK_CONTROL, VK_LBUTTON, VK_RBUTTON, VK_SHIFT};
+                            (
+                                GetKeyState(VK_CONTROL.0 as i32) < 0,
+                                GetKeyState(VK_SHIFT.0 as i32) < 0,
+                                GetKeyState(VK_LBUTTON.0 as i32) < 0 || GetKeyState(VK_RBUTTON.0 as i32) < 0,
+                            )
+                        };
+                        // not while a press, a drag, a rubber band, a rename, or a context menu is open, and not over an already-
+                        // selected item inside a multi-selection (issue 603: hovering a selected item to right-click collapsed it)
+                        let busy = this.drag_origin.is_some()
+                            || this.marquee.is_some()
+                            || this.renaming.is_some()
+                            || crate::fluent_menu::is_open(cx)
+                            || mouse_down;
+                        match hover_select_action(this.selected.contains(&ei), busy, ctrl, shift) {
+                            HoverSelect::None => {}
+                            HoverSelect::Range => {
+                                let anchor = this.anchor.unwrap_or(vi);
+                                this.select_range(anchor, vi);
+                                this.anchor = Some(anchor);
+                                cx.notify();
+                            }
+                            HoverSelect::Add => {
+                                if this.selected.insert(ei) {
+                                    this.cursor = Some(vi);
+                                    this.anchor = Some(vi);
+                                    cx.notify();
+                                }
+                            }
+                            HoverSelect::SelectOnly => {
+                                this.select_only(vi);
+                                cx.notify();
+                            }
                         }
                     }))
                 });
@@ -4088,18 +4282,6 @@ impl FolderView {
                             this.show_context_menu(true, window, cx);
                         }),
                     )
-                    .on_mouse_move(cx.listener(|this, ev: &MouseMoveEvent, window, cx| {
-                        if this.marquee.is_some() {
-                            if ev.pressed_button == Some(MouseButton::Left) {
-                                this.update_marquee(ev.position, cx);
-                            } else {
-                                this.marquee = None;
-                                cx.notify();
-                            }
-                            return;
-                        }
-                        this.on_drag_motion(ev, window, cx)
-                    }))
                     .on_mouse_up(
                         MouseButton::Left,
                         cx.listener(|this, _: &MouseUpEvent, _, cx| {
@@ -4116,13 +4298,16 @@ impl FolderView {
                         canvas(
                             |_, _, _| {},
                             move |bounds, _, window, _| {
+                                // Follow a held press even when its first move lands over the preview pane, sidebar or outside
+                                // the window. A list-only listener missed that move, leaving the file selected but never dragged.
                                 let view = view.clone();
-                                window.on_mouse_event(move |ev: &MouseMoveEvent, phase, _, cx| {
+                                window.on_mouse_event(move |ev: &MouseMoveEvent, phase, window, cx| {
                                     if phase != DispatchPhase::Capture {
                                         return;
                                     }
                                     let _ = view.update(cx, |v, cx| {
                                         if v.marquee.is_none() {
+                                            v.on_drag_motion(ev, window, cx);
                                             return;
                                         }
                                         if ev.pressed_button == Some(MouseButton::Left) {
@@ -4217,8 +4402,22 @@ impl FolderView {
                             .child(
                                 v_flex()
                                     .flex_1()
+                                    .min_w_0()
                                     .gap_1()
-                                    .child(div().text_sm().child(crate::places::drive_name(&d)))
+                                    .child({
+                                        // the whole name on hover, as it is cut short when it does not fit
+                                        let full: SharedString = crate::places::drive_name(&d).into();
+                                        let tip = full.clone();
+                                        div()
+                                            .id(("drive-name", i))
+                                            .text_sm()
+                                            .min_w_0()
+                                            .overflow_hidden()
+                                            .text_ellipsis()
+                                            .whitespace_nowrap()
+                                            .tooltip(move |w, cx| gpui_kit::component::tooltip::Tooltip::new(tip.clone()).build(w, cx))
+                                            .child(full)
+                                    })
                                     .child(
                                         div()
                                             .h(px(6.))
@@ -4227,7 +4426,7 @@ impl FolderView {
                                             .bg(p.pressed)
                                             .child(div().h_full().rounded_full().bg(bar_color).w(relative(frac))),
                                     )
-                                    .child(div().text_xs().text_color(p.text_secondary).child(if d.total > 0 {
+                                    .child(div().text_xs().min_w_0().overflow_hidden().text_ellipsis().whitespace_nowrap().text_color(p.text_secondary).child(if d.total > 0 {
                                         format!("{} {} / {}", format::size(d.free), t!("boş"), format::size(d.total))
                                     } else {
                                         String::new()
@@ -4238,6 +4437,7 @@ impl FolderView {
                                 div()
                                     .id(("drive-usage", i))
                                     .size(px(28.))
+                                    .flex_shrink_0()
                                     .flex()
                                     .items_center()
                                     .justify_center()
@@ -4402,6 +4602,63 @@ fn marquee_scroll_speed(over: f32) -> f32 {
         return 0.;
     }
     (over.abs() * 12.).clamp(240., 3000.) * over.signum()
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum HoverSelect {
+    None,
+    SelectOnly,
+    Add,
+    Range,
+}
+
+/// What a settled hover over an item does under Settings → "Select on hover" (issue 603).
+/// Hovering an already-selected item without modifiers leaves the selection alone so a multi-selection
+/// can be right-clicked or dragged without collapsing to the hovered item.
+fn hover_select_action(already_selected: bool, busy: bool, ctrl: bool, shift: bool) -> HoverSelect {
+    if busy {
+        return HoverSelect::None;
+    }
+    if shift {
+        HoverSelect::Range
+    } else if ctrl {
+        if already_selected {
+            HoverSelect::None
+        } else {
+            HoverSelect::Add
+        }
+    } else if already_selected {
+        HoverSelect::None
+    } else {
+        HoverSelect::SelectOnly
+    }
+}
+
+#[cfg(test)]
+mod hover_select_tests {
+    use super::{HoverSelect, hover_select_action};
+
+    #[test]
+    fn hovering_an_already_selected_item_preserves_selection() {
+        assert_eq!(hover_select_action(true, false, false, false), HoverSelect::None);
+        assert_eq!(hover_select_action(true, false, true, false), HoverSelect::None);
+    }
+
+    #[test]
+    fn hovering_an_unselected_item_selects_or_extends_according_to_modifiers() {
+        assert_eq!(hover_select_action(false, false, false, false), HoverSelect::SelectOnly);
+        assert_eq!(hover_select_action(false, false, true, false), HoverSelect::Add);
+        assert_eq!(hover_select_action(false, false, false, true), HoverSelect::Range);
+        // Shift+hover over an already-selected item still adjusts the range from the anchor.
+        assert_eq!(hover_select_action(true, false, false, true), HoverSelect::Range);
+    }
+
+    #[test]
+    fn busy_states_suppress_hover_selection() {
+        assert_eq!(hover_select_action(false, true, false, false), HoverSelect::None);
+        assert_eq!(hover_select_action(false, true, true, false), HoverSelect::None);
+        assert_eq!(hover_select_action(false, true, false, true), HoverSelect::None);
+    }
 }
 
 /// Columns for a row of equal cards: as many as fit at `min` width, but enough that none is
@@ -4886,8 +5143,13 @@ impl Render for FolderView {
                     this.rename_step(k.modifiers.shift, window, cx);
                 }
             }))
-            .on_key_down(cx.listener(|this, ev: &KeyDownEvent, _, cx| this.on_typeahead(ev, cx)))
+            .on_key_down(cx.listener(|this, ev: &KeyDownEvent, _, cx| {
+                // a key ends a wheel click's auto-scroll (and still does its own job)
+                this.end_autoscroll(cx);
+                this.on_typeahead(ev, cx)
+            }))
             .on_key_up(cx.listener(|this, ev: &KeyUpEvent, _, cx| this.on_key_up(ev, cx)))
+            .on_mouse_down(MouseButton::Middle, cx.listener(|this, ev: &MouseDownEvent, window, cx| this.begin_autoscroll(ev.position, window, cx)))
             .on_mouse_down(
                 MouseButton::Navigate(NavigationDirection::Back),
                 cx.listener(|this, _: &MouseDownEvent, _, cx| this.back(cx)),
@@ -4896,8 +5158,67 @@ impl Render for FolderView {
                 MouseButton::Navigate(NavigationDirection::Forward),
                 cx.listener(|this, _: &MouseDownEvent, _, cx| this.forward(cx)),
             )
+            .relative()
             .child(content)
+            .when_some(self.autoscroll.as_ref().map(|a| a.anchor), |d, anchor| d.child(autoscroll_layer(anchor, &p, cx)))
     }
+}
+
+/// How far the list moves in one frame (16 ms) for the pointer `dy` pixels below the spot of the wheel click (above: negative). Still
+/// within a small circle around it, then faster the farther the pointer goes, with a ceiling.
+pub(crate) fn autoscroll_step(dy: f32) -> f32 {
+    const STILL: f32 = 12.;
+    let d = dy.abs() - STILL;
+    if d <= 0. { 0. } else { dy.signum() * (d * 0.06 + d * d * 0.0004).min(120.) }
+}
+
+/// Over the view while the auto-scroll runs: the mark at the spot of the wheel click, and a layer that takes the next press (any
+/// button) to end it, so that press does nothing else. A wheel held and moved ends it on its release.
+fn autoscroll_layer(anchor: Point<Pixels>, p: &Palette, cx: &mut Context<FolderView>) -> AnyElement {
+    let mark = deferred(
+        anchored().position(point(anchor.x - px(14.), anchor.y - px(14.))).child(
+            div()
+                .size(px(28.))
+                .flex()
+                .items_center()
+                .justify_center()
+                .rounded_full()
+                .bg(p.card_bg)
+                .border_1()
+                .border_color(p.border)
+                .shadow_md()
+                .child(Icon::new(L::ChevronsUpDown).size(px(16.)).text_color(p.text_secondary)),
+        ),
+    );
+    div()
+        .id("autoscroll-layer")
+        .absolute()
+        .inset_0()
+        .occlude()
+        .cursor(CursorStyle::ResizeUpDown)
+        .on_mouse_down(MouseButton::Left, cx.listener(|this, _: &MouseDownEvent, _, cx| {
+            cx.stop_propagation();
+            this.end_autoscroll(cx)
+        }))
+        .on_mouse_down(MouseButton::Right, cx.listener(|this, _: &MouseDownEvent, _, cx| {
+            cx.stop_propagation();
+            this.end_autoscroll(cx)
+        }))
+        .on_mouse_down(MouseButton::Middle, cx.listener(|this, _: &MouseDownEvent, _, cx| {
+            cx.stop_propagation();
+            this.end_autoscroll(cx)
+        }))
+        // held and moved (not a quick click): the scroll ends with the release, as in Windows' lists
+        .on_mouse_up(MouseButton::Middle, cx.listener(|this, ev: &MouseUpEvent, _, cx| {
+            if let Some(a) = &this.autoscroll {
+                let moved = (ev.position.y - a.anchor.y).abs() > px(24.) || (ev.position.x - a.anchor.x).abs() > px(24.);
+                if moved && a.began.elapsed() > Duration::from_millis(350) {
+                    this.end_autoscroll(cx);
+                }
+            }
+        }))
+        .child(mark)
+        .into_any_element()
 }
 
 #[allow(dead_code)]
@@ -5001,5 +5322,19 @@ mod extend_selection_tests {
         assert_eq!(selected(5, 5 + PAGE_STEP as usize, 100), ((5..=25).collect(), 25));
         assert_eq!(selected(50, 50 - PAGE_STEP as usize, 100), ((30..=50).collect(), 30));
         assert_eq!(selected(95, 99, 100), ((95..100).collect(), 99));
+    }
+}
+
+#[cfg(test)]
+mod autoscroll_tests {
+    #[test]
+    fn the_list_stands_still_near_the_spot_and_runs_faster_farther_away() {
+        assert_eq!(super::autoscroll_step(0.), 0.);
+        assert_eq!(super::autoscroll_step(10.), 0.);
+        assert_eq!(super::autoscroll_step(-10.), 0.);
+        let (near, far) = (super::autoscroll_step(40.), super::autoscroll_step(200.));
+        assert!(near > 0. && far > near, "{near} {far}");
+        assert_eq!(super::autoscroll_step(-200.), -far, "above: the same speed upwards");
+        assert!(super::autoscroll_step(5000.) <= 120.);
     }
 }

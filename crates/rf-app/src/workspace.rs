@@ -5,7 +5,7 @@ use crate::t;
 use std::path::{Path, PathBuf};
 
 use gpui_kit::assets::IconName as L;
-use gpui_kit::component::input::{Input, InputEvent, InputState};
+use gpui_kit::component::input::{InputEvent, InputState};
 use gpui_kit::component::{Icon, TitleBar, h_flex, v_flex};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
@@ -818,6 +818,16 @@ impl Workspace {
         }
     }
 
+    /// A folder opened in a new tab from outside the file list (the sidebar, by a middle click): in front or behind as Settings ›
+    /// General › "Always switch to a newly opened tab" says, the same as from the list; `shift` turns it round for this one click.
+    pub(crate) fn open_tab_as_set(&mut self, loc: Location, shift: bool, window: &mut Window, cx: &mut Context<Self>) {
+        let keep = self.active;
+        self.open_tab(loc, window, cx);
+        if cx.global::<crate::settings::Settings>().focus_new_tab == shift {
+            self.activate(keep, window, cx);
+        }
+    }
+
     pub fn open_tab(&mut self, loc: Location, window: &mut Window, cx: &mut Context<Self>) {
         let view = self.new_view(loc, window, cx);
         self.tabs.push(Tab { left: view.clone(), right: None, right_active: false });
@@ -1150,6 +1160,10 @@ impl Workspace {
             return;
         }
         let pal = cx.new(|cx| CommandPalette::new(window, cx));
+        // a rename box open under the palette ends: it would keep Escape for itself
+        if self.active_view().read(cx).renaming.is_some() {
+            self.active_view().update(cx, |v, cx| v.cancel_rename(window, cx));
+        }
         self._palette_sub = Some(cx.subscribe_in(&pal, window, |this, _, ev: &PaletteEvent, window, cx| {
             this.palette = None;
             this._palette_sub = None;
@@ -1218,7 +1232,7 @@ impl Workspace {
                                 cx.stop_propagation();
                             }
                         }))
-                        .child(Input::new(&self.filter_input).appearance(false).cleanable(true)),
+                        .child(crate::text_menu::input(&self.filter_input).appearance(false).cleanable(true)),
                 )
                 .into_any_element(),
         )
@@ -1885,6 +1899,10 @@ impl Workspace {
         ];
         // a folder of the user's own in the Drives section (issue 408); a drive is there already
         let mut items = items;
+        // a drive's disk usage, in a tab of its own (it was offered only on Home)
+        if path.parent().is_none() && !rf_win::localized::is_network(&path) {
+            items.insert(items.len() - 2, Item::action(t!("Disk kullanımını göster"), MenuIcon::Lucide(L::ChartPie), with(|ws, p, w, cx| ws.open_tab(Location::DiskUsage(p), w, cx))));
+        }
         if path.parent().is_some() {
             let listed = cx.global::<crate::settings::Settings>().drive_places.contains(&path);
             let label = if listed { t!("Sürücüler bölümünden kaldır") } else { t!("Sürücüler bölümüne ekle") };
@@ -2017,9 +2035,9 @@ impl Workspace {
 
         let suggestions = self.render_suggestions(p, cx);
         let field: AnyElement = if searching {
-            Input::new(&self.search).appearance(false).cleanable(true).into_any_element()
+            crate::text_menu::input(&self.search).appearance(false).cleanable(true).into_any_element()
         } else if self.editing_address {
-            Input::new(&self.address).appearance(false).into_any_element()
+            crate::text_menu::input(&self.address).appearance(false).into_any_element()
         } else {
             self.render_breadcrumb(&loc, p, cx).into_any_element()
         };
@@ -2301,6 +2319,8 @@ impl Workspace {
             // the shell's own name for the folder (the location may carry none)
             Location::Shell { .. } => vec![(self.active_tab().read(cx).title(cx), loc.clone())],
             Location::DiskUsage(path) => vec![(crate::disk_usage::title(path), loc.clone())],
+            // the tag's own name, as the tab says it ("Tag: Red"), not the bare word
+            Location::Tag(_) => vec![(self.active_tab().read(cx).title(cx), loc.clone())],
             other => vec![(crate::i18n::td(&other.title()), other.clone())],
         };
         // Too long for the address box: hide leading segments after the drive behind "…"
@@ -2316,8 +2336,11 @@ impl Workspace {
         let n = crumbs.len();
         let home_icon = div()
             .id("crumb-home")
+            // every part of the path is as tall as the row's text parts, so the whole of what lights up can be clicked
+            .h(px(CRUMB_H))
+            .flex()
+            .items_center()
             .px_1()
-            .py_0p5()
             .rounded(theme::RADIUS_SM)
             .hover(|s| s.bg(p.hover))
             .child(Icon::new(L::House).size(px(14.)).text_color(p.text_secondary))
@@ -2329,8 +2352,10 @@ impl Workspace {
         let chevron = |id: (&'static str, usize), dir: Option<PathBuf>, p: &Palette, cx: &mut Context<Self>| {
             div()
                 .id(id)
+                .h(px(CRUMB_H))
+                .flex()
+                .items_center()
                 .px_0p5()
-                .py_1()
                 .rounded(theme::RADIUS_SM)
                 .hover(|s| s.bg(p.hover))
                 .child(Icon::new(L::ChevronRight).size(px(12.)).text_color(p.text_tertiary))
@@ -2350,8 +2375,10 @@ impl Workspace {
                     row = row.child(
                         div()
                             .id("crumb-ellipsis")
+                            .h(px(CRUMB_H))
+                            .flex()
+                            .items_center()
                             .px_1p5()
-                            .py_0p5()
                             .rounded(theme::RADIUS_SM)
                             .text_color(p.text_secondary)
                             .hover(|s| s.bg(p.hover).text_color(p.text))
@@ -2369,8 +2396,10 @@ impl Workspace {
             row = row.child(
                 div()
                     .id(("crumb", i))
+                    .h(px(CRUMB_H))
+                    .flex()
+                    .items_center()
                     .px_1p5()
-                    .py_0p5()
                     .rounded(theme::RADIUS_SM)
                     .whitespace_nowrap()
                     .when(last, |d| d.font_weight(FontWeight::MEDIUM))
@@ -2482,10 +2511,8 @@ impl Workspace {
             })
             .on_mouse_down(
                 MouseButton::Middle,
-                cx.listener(move |this, _: &MouseDownEvent, window, cx| {
-                    let keep = this.active;
-                    this.open_tab(target2.clone(), window, cx);
-                    this.activate(keep, window, cx);
+                cx.listener(move |this, ev: &MouseDownEvent, window, cx| {
+                    this.open_tab_as_set(target2.clone(), ev.modifiers.shift, window, cx);
                 }),
             )
             .when_some(drop_dir, |d, dir| {
@@ -2931,6 +2958,10 @@ fn tooltip_text(id: &str) -> &'static str {
 /// wins, then the editor picked there, then the first editor found on this PC (VS Code first),
 /// and VS Code's `code` launcher as a last resort. The editor is resolved and started on this
 /// worker thread: detection reads the disk and the registry.
+/// The height of every part of the address bar's path (the home button, the chevrons, the folders): one height, so each is clickable over
+/// all it lights up (the home button and the chevrons were shorter than the folders).
+const CRUMB_H: f32 = 24.0;
+
 pub fn open_in_ide(dir: PathBuf, ide_path: String, editor_id: String) {
     std::thread::spawn(move || {
         use std::os::windows::process::CommandExt;
@@ -3037,8 +3068,8 @@ fn parse_location(text: &str) -> Option<Location> {
     if lower == "home" || lower == "ana sayfa" {
         return Some(Location::Home);
     }
-    // Environment variables like %USERPROFILE%
-    let expanded = expand_env(t);
+    // Environment variables like %USERPROFILE%; a drive or server path written as Explorer writes it (e:/ -> E:\)
+    let expanded = rf_core::addrcmd::tidy_typed_path(&expand_env(t));
     let mut p = PathBuf::from(&expanded);
     if expanded.starts_with(crate::aliases::PREFIX) {
         // "@name\sub": a folder alias; unknown names fall through as a plain path
@@ -3435,8 +3466,13 @@ impl Render for Workspace {
                 )
         });
         let preview = if pane_shown {
-            let target = self.active_tab().read(cx).preview_target();
-            self.preview.update(cx, |pv, cx| pv.set_target(target, cx));
+            // The pane keeps what it shows while a name is edited: a preview handler loading the next item (Tab goes on to its
+            // name) takes the keyboard, and the rename box closed (issue 653: Tab renaming stopped with the preview pane open). It
+            // follows once the rename ends.
+            if self.active_tab().read(cx).renaming.is_none() {
+                let target = self.active_tab().read(cx).preview_target();
+                self.preview.update(cx, |pv, cx| pv.set_target(target, cx));
+            }
             Some(
                 div()
                     .w(px(self.preview_w))
@@ -3588,6 +3624,12 @@ impl Render for Workspace {
             }))
             .on_action(cx.listener(|this, _: &FocusSearch, window, cx| {
                 this.enter_search(window, cx);
+            }))
+            .on_action(cx.listener(|this, _: &ToggleFilter, window, cx| {
+                // (as the toolbar's button: only where there is a folder to filter, or to close an open strip)
+                if this.filter_bar || this.active_tab().read(cx).location().path().is_some() {
+                    this.toggle_filter_bar(window, cx);
+                }
             }))
             .on_action(cx.listener(|this, _: &OpenTerminal, _, cx| {
                 if let Some(dir) = this.active_tab().read(cx).location().path().map(Path::to_path_buf) {

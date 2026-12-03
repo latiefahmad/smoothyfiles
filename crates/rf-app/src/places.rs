@@ -387,6 +387,19 @@ impl Places {
         self._task = Some(cx.spawn(async move |this, cx| {
             let (pinned, drives, recent, cloud, libraries, network) = work.await;
             let _ = this.update(cx, |p, cx| {
+                // A drive that is gone from the system (unplugged, ejected elsewhere) takes the panes on it Home, as our own eject does
+                // (Explorer closes such tabs; going Home keeps the window's tabs as they were). A drive only hidden from the list is
+                // still there and is left alone.
+                let gone: Vec<char> = p
+                    .drives
+                    .iter()
+                    .map(|d| d.letter)
+                    .filter(|l| !drives.iter().any(|d| d.letter == *l) && !rf_win::drives::letter_present(*l))
+                    .collect();
+                for letter in gone {
+                    log::info!("places: {letter}: is gone; panes on it go Home");
+                    crate::workspace::release_drive(letter, cx);
+                }
                 p.pinned = pinned;
                 p.drives = drives;
                 p.recent = recent;

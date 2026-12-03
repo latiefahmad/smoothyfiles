@@ -64,15 +64,47 @@ fn folder(path: &Path) -> anyhow::Result<IShellFolder> {
 }
 
 fn menu_for_items(owner: HWND, items: &[PathBuf]) -> anyhow::Result<IContextMenu> {
+    match ui_object_for_items(owner, items) {
+        Ok(cm) => Ok(cm),
+        // The signed-in user's profile folder (C:\Users\<name>) is parsed into Windows' own "user files" namespace, not as a child
+        // of C:\Users, and that folder refuses the foreign ID (E_INVALIDARG: no menu at all). The item through its real parent, or
+        // several through the desktop, as below.
+        Err(e) if items.len() == 1 => {
+            log::debug!("context menu through the folder: {e}; through the item's own parent");
+            menu_for_one(owner, &items[0])
+        }
+        Err(e) => {
+            log::debug!("context menu through the folder: {e}; through the desktop");
+            desktop_object_for_items(owner, items)
+        }
+    }
+}
+
+/// The desktop folder's object for `items`, by their full ID lists: the way File Explorer's own search results build a menu of
+/// items from several folders.
+fn desktop_object_for_items<T: Interface>(owner: HWND, items: &[PathBuf]) -> anyhow::Result<T> {
+    anyhow::ensure!(!items.is_empty(), "no items");
+    let abs: Vec<Pidl> = items.iter().map(|p| parse(p)).collect::<anyhow::Result<_>>()?;
+    let desktop = unsafe { windows::Win32::UI::Shell::SHGetDesktopFolder()? };
+    let full: Vec<*const ITEMIDLIST> = abs.iter().map(|p| p.0 as *const _).collect();
+    Ok(unsafe { desktop.GetUIObjectOf(owner, &full, None)? })
+}
+
+/// The shell's object (`IContextMenu`, `IDataObject`, …) for `items`. Items of one folder go through that folder, with their own
+/// names. Items of several folders (search and tag results) go through the desktop folder with their full ID lists, as File
+/// Explorer's own search results do: through the first item's folder, each was taken by its NAME there, so two files of the same
+/// name in two folders became that folder's one file twice, and the others were left out (a PDF merge given two same-named PDFs
+/// from two folders got only one).
+fn ui_object_for_items<T: Interface>(owner: HWND, items: &[PathBuf]) -> anyhow::Result<T> {
     anyhow::ensure!(!items.is_empty(), "no items");
     let parent = items[0].parent().ok_or_else(|| anyhow::anyhow!("no parent"))?;
-    // Child pidls are resolved relative to ONE folder: items from other folders (search/tag
-    // results) would silently map to the wrong files, so leave them out.
-    let items: Vec<&PathBuf> = items.iter().filter(|p| p.parent() == Some(parent)).collect();
-    let sf = folder(parent)?;
     let abs: Vec<Pidl> = items.iter().map(|p| parse(p)).collect::<anyhow::Result<_>>()?;
-    let children: Vec<*const ITEMIDLIST> = abs.iter().map(|p| unsafe { ILFindLastID(p.0) as *const _ }).collect();
-    Ok(unsafe { sf.GetUIObjectOf(owner, &children, None)? })
+    if items.iter().all(|p| p.parent() == Some(parent)) {
+        let sf = folder(parent)?;
+        let children: Vec<*const ITEMIDLIST> = abs.iter().map(|p| unsafe { ILFindLastID(p.0) as *const _ }).collect();
+        return Ok(unsafe { sf.GetUIObjectOf(owner, &children, None)? });
+    }
+    desktop_object_for_items(owner, items)
 }
 
 /// Bound through the item's real parent in the shell namespace, so drive roots (`C:\`,
@@ -212,6 +244,8 @@ pub fn build(owner: HWND, target: &ShellTarget, extended: bool) -> anyhow::Resul
         let cm3: Option<IContextMenu3> = cm.cast().ok();
         let cm2: Option<IContextMenu2> = cm.cast().ok();
         let items = read_menu(&cm, cm3.as_ref(), cm2.as_ref(), hmenu, 0);
+        // the handlers are loaded now: keep them loaded (a handler unloaded under its own objects ends the process, issue 605)
+        crate::extpin::pin_loaded();
         let id = NEXT_SESSION.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
         SESSION.with(|s| *s.borrow_mut() = Some(Session { id, cm, hmenu }));
         Ok((id, items))
@@ -227,6 +261,7 @@ pub fn invoke(owner: HWND, session: u64, id: u32, screen: (i32, i32)) -> anyhow:
     };
     let r = invoke_offset(owner, &s.cm, id - 1, screen);
     drop(s);
+    crate::extpin::pin_loaded();
     r
 }
 
@@ -262,6 +297,7 @@ pub fn invoke_verb(owner: HWND, target: &ShellTarget, verb: &str, screen: (i32, 
         };
         let r = cm.InvokeCommand(&info as *const _ as *const CMINVOKECOMMANDINFO);
         let _ = DestroyMenu(hmenu);
+        crate::extpin::pin_loaded();
         r.map_err(Into::into)
     }
 }
@@ -497,6 +533,7 @@ fn run_menu(
             }
             let _ = InsertMenuW(hmenu, extra.len() as u32, MF_BYPOSITION | MF_SEPARATOR, 0, PCWSTR::null());
         }
+        crate::extpin::pin_loaded();
 
         let cm2: Option<IContextMenu2> = cm.cast().ok();
         let cm3: Option<IContextMenu3> = cm.cast().ok();
@@ -535,6 +572,8 @@ fn run_menu(
             invoke_offset(owner, cm, id - 1, (x, y))
         };
         let _ = DestroyMenu(hmenu);
+        // (submenus filled while it was open and the command itself may have loaded more)
+        crate::extpin::pin_loaded();
         result
     }
 }
@@ -650,5 +689,38 @@ mod tests {
         dump(&item.unwrap(), 0);
         println!("== background menu ({t2:?} total)");
         dump(&bg.unwrap(), 0);
+    }
+}
+
+#[cfg(test)]
+mod items_of_several_folders {
+    /// Two files of the same name in two folders reach the shell as two files, each with its own folder.
+    #[test]
+    fn same_names_in_two_folders_stay_two_files() {
+        use windows::Win32::System::Com::{DVASPECT_CONTENT, FORMATETC, IDataObject, TYMED_HGLOBAL};
+        use windows::Win32::System::Ole::{CF_HDROP, ReleaseStgMedium};
+        use windows::Win32::UI::Shell::{DragQueryFileW, HDROP};
+        crate::shell::ensure_com();
+        let root = std::env::temp_dir().join(format!("rf-743-{}", std::process::id()));
+        let (a, b) = (root.join("test1").join("same.pdf"), root.join("test2").join("same.pdf"));
+        for p in [&a, &b] {
+            std::fs::create_dir_all(p.parent().unwrap()).unwrap();
+            std::fs::write(p, b"x").unwrap();
+        }
+        let obj: IDataObject = super::ui_object_for_items(windows::Win32::Foundation::HWND::default(), &[a.clone(), b.clone()]).unwrap();
+        let fmt = FORMATETC { cfFormat: CF_HDROP.0, ptd: std::ptr::null_mut(), dwAspect: DVASPECT_CONTENT.0, lindex: -1, tymed: TYMED_HGLOBAL.0 as u32 };
+        let mut medium = unsafe { obj.GetData(&fmt) }.unwrap();
+        let drop = HDROP(unsafe { medium.u.hGlobal.0 });
+        let n = unsafe { DragQueryFileW(drop, u32::MAX, None) };
+        let mut got = Vec::new();
+        for i in 0..n {
+            let mut buf = [0u16; 520];
+            let len = unsafe { DragQueryFileW(drop, i, Some(&mut buf)) } as usize;
+            got.push(std::path::PathBuf::from(String::from_utf16_lossy(&buf[..len])));
+        }
+        unsafe { ReleaseStgMedium(&mut medium) };
+        let _ = std::fs::remove_dir_all(&root);
+        let canon = |p: &std::path::Path| p.to_string_lossy().to_lowercase();
+        assert_eq!(got.iter().map(|p| canon(p)).collect::<Vec<_>>(), vec![canon(&a), canon(&b)], "{got:?}");
     }
 }

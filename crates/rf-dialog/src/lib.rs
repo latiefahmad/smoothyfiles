@@ -41,7 +41,7 @@ mod com {
 
     use windows::Win32::Foundation::{CLASS_E_CLASSNOTAVAILABLE, CLASS_E_NOAGGREGATION, E_FAIL, E_NOINTERFACE, E_POINTER, ERROR_CANCELLED, HWND, S_FALSE, S_OK};
     use windows::Win32::System::Com::{CoTaskMemAlloc, CoTaskMemFree, IClassFactory, IClassFactory_Impl};
-    use windows::Win32::System::LibraryLoader::{GetProcAddress, LoadLibraryW};
+    use windows::Win32::System::LibraryLoader::{GetModuleHandleW, GetProcAddress, LoadLibraryW};
     use windows::Win32::UI::Input::KeyboardAndMouse::EnableWindow;
     use windows::Win32::UI::Shell::Common::{COMDLG_FILTERSPEC, ITEMIDLIST};
     use windows::Win32::UI::Shell::PropertiesSystem::{IPropertyDescriptionList, IPropertyStore};
@@ -54,13 +54,19 @@ mod com {
 
     type DllGetClassObjectFn = unsafe extern "system" fn(*const GUID, *const GUID, *mut *mut c_void) -> HRESULT;
 
-    /// Windows' own dialog class, from comdlg32.dll directly (our HKCU registration would
-    /// otherwise point CoCreateInstance back at us).
-    fn real_dialog(clsid: &GUID) -> Result<IFileDialog> {
+    /// comdlg32.dll's own `DllGetClassObject` (our HKCU registration would otherwise point CoCreateInstance back at us).
+    fn comdlg32_class_object() -> Result<DllGetClassObjectFn> {
         unsafe {
             let lib = LoadLibraryW(w!("comdlg32.dll"))?;
             let f = GetProcAddress(lib, windows::core::s!("DllGetClassObject")).ok_or_else(|| windows::core::Error::from(E_FAIL))?;
-            let f: DllGetClassObjectFn = std::mem::transmute(f);
+            Ok(std::mem::transmute::<unsafe extern "system" fn() -> isize, DllGetClassObjectFn>(f))
+        }
+    }
+
+    /// Windows' own dialog class, from comdlg32.dll directly.
+    fn real_dialog(clsid: &GUID) -> Result<IFileDialog> {
+        unsafe {
+            let f = comdlg32_class_object()?;
             let mut factory: *mut c_void = std::ptr::null_mut();
             f(clsid, &IClassFactory::IID, &mut factory).ok()?;
             let factory = IClassFactory::from_raw(factory);
@@ -149,11 +155,73 @@ mod com {
         result: Option<Vec<String>>,
     }
 
-    #[implement(IFileOpenDialog, IFileSaveDialog, IFileDialogCustomize)]
+    #[implement(IFileOpenDialog, IFileSaveDialog, IFileDialogCustomize, Agile = false)]
     pub struct Dialog {
         save: bool,
         real: IFileDialog,
         st: RefCell<State>,
+    }
+
+    /// The interfaces a [`Dialog`] has a table for, with the number of entries in each.
+    const TABLES: [(GUID, usize); 4] = [
+        (IUnknown::IID, size_of::<windows_core::IInspectable_Vtbl>() / size_of::<usize>()),
+        (IFileOpenDialog::IID, size_of::<IFileOpenDialog_Vtbl>() / size_of::<usize>()),
+        (IFileSaveDialog::IID, size_of::<IFileSaveDialog_Vtbl>() / size_of::<usize>()),
+        (IFileDialogCustomize::IID, size_of::<IFileDialogCustomize_Vtbl>() / size_of::<usize>()),
+    ];
+
+    /// Our copies of the tables, one per original: `[original table, QueryInterface without IInspectable, the rest of the original]`.
+    static COPIES: std::sync::Mutex<Vec<(usize, usize)>> = std::sync::Mutex::new(Vec::new());
+
+    /// QueryInterface of the copied tables: no to IInspectable, the original's answer otherwise.
+    unsafe extern "system" fn query_without_inspectable(this: *mut c_void, iid: *const GUID, out: *mut *mut c_void) -> HRESULT {
+        unsafe {
+            if !iid.is_null() && *iid == windows::core::IInspectable::IID {
+                if !out.is_null() {
+                    *out = std::ptr::null_mut();
+                }
+                return E_NOINTERFACE;
+            }
+            let table = *(this as *const *const usize);
+            let original = *table.sub(1) as *const usize;
+            let query: unsafe extern "system" fn(*mut c_void, *const GUID, *mut *mut c_void) -> HRESULT = std::mem::transmute(*original);
+            query(this, iid, out)
+        }
+    }
+
+    /// A new dialog as COM sees it. `#[implement]` makes every object an IInspectable, Windows'
+    /// dialog is not one, and .NET's WinRT layer (CsWinRT) wraps an IInspectable as a WinRT
+    /// object that then won't cast to IFileOpenDialog (issue 589, SyncFolders: "Invalid cast
+    /// from 'WinRT.IInspectable'"). So each of its tables is swapped for a copy that says no to it.
+    fn make(save: bool) -> Result<IUnknown> {
+        let unk: IUnknown = Dialog::new(save)?.into();
+        let mut copies = COPIES.lock().unwrap_or_else(|e| e.into_inner());
+        for (iid, len) in TABLES {
+            let mut slot = std::ptr::null_mut();
+            if unsafe { unk.query(&iid, &mut slot) }.is_err() || slot.is_null() {
+                continue;
+            }
+            // the reference the query added goes back at once: `unk` keeps the object alive
+            let field = unsafe { IUnknown::from_raw(slot) }.as_raw() as *mut usize;
+            let table = unsafe { *field };
+            if copies.iter().any(|&(_, copy)| copy == table) {
+                continue; // two interfaces of one table (IFileDialog's chain)
+            }
+            let copy = match copies.iter().find(|&&(orig, _)| orig == table) {
+                Some(&(_, copy)) => copy,
+                None => {
+                    let mut t = Vec::with_capacity(len + 1);
+                    t.push(table);
+                    t.push(query_without_inspectable as *const () as usize);
+                    t.extend((1..len).map(|i| unsafe { *(table as *const usize).add(i) }));
+                    let copy = unsafe { Box::leak(t.into_boxed_slice()).as_ptr().add(1) } as usize;
+                    copies.push((table, copy));
+                    copy
+                }
+            };
+            unsafe { *field = copy };
+        }
+        Ok(unk)
     }
 
     impl Dialog {
@@ -510,6 +578,18 @@ mod com {
         }
     }
 
+    /// Modules other programs put into every app that hook Windows' dialog object: where one is
+    /// loaded, the app gets Windows' own class straight from comdlg32.dll (not even our factory),
+    /// so the object it hooks is the one it expects.
+    /// * SecurityEv_x64.dll / SecurityEv.dll: Sangfor's DLP agent (EAIO). Word crashed in it on
+    ///   start whenever our dialog was registered, and started normally without (issue 625).
+    const HOOKED_BY: [PCWSTR; 2] = [w!("SecurityEv_x64.dll"), w!("SecurityEv.dll")];
+
+    /// The first of [`HOOKED_BY`] loaded in this process.
+    fn hooked_by() -> Option<String> {
+        HOOKED_BY.iter().find(|m| unsafe { GetModuleHandleW(**m) }.is_ok()).map(|m| wstr(m))
+    }
+
     #[implement(IClassFactory)]
     struct Factory {
         save: bool,
@@ -533,7 +613,7 @@ mod com {
                 let real = real_dialog(if self.save { &FileSaveDialog } else { &FileOpenDialog })?;
                 return unsafe { real.query(iid, object).ok() };
             }
-            let unk: IUnknown = Dialog::new(self.save)?.into();
+            let unk = make(self.save)?;
             unsafe { unk.query(iid, object).ok() }
         }
         fn LockServer(&self, _lock: WBOOL) -> Result<()> {
@@ -556,6 +636,13 @@ mod com {
             c if c == FileSaveDialog => true,
             _ => return CLASS_E_CLASSNOTAVAILABLE,
         };
+        if let Some(m) = hooked_by() {
+            crate::log(&format!("create: {m} is loaded, Windows' dialog class"));
+            return match comdlg32_class_object() {
+                Ok(f) => unsafe { f(clsid, iid, out) },
+                Err(e) => e.code(),
+            };
+        }
         let f: IClassFactory = Factory { save }.into();
         unsafe { f.query(iid, out) }
     }

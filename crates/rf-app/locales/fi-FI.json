@@ -991,5 +991,10 @@
  "f8634147": "Lisää Asemat-osioon",
  "36613af3": "Poista Asemat-osiosta",
  "bd3c41cf": "Avaa Asetukset ja Roskakori uudessa välilehdessä",
- "32e6819a": "Avoin kansio pysyy paikallaan. Aloitussivulta tai jommaltakummalta näistä sivuista ne avautuvat samaan välilehteen."
+ "32e6819a": "Avoin kansio pysyy paikallaan. Aloitussivulta tai jommaltakummalta näistä sivuista ne avautuvat samaan välilehteen.",
+ "c7914106": "Tämä tiedosto muuttaa myös ohjelmia, joita smoothyfiles käynnistää. Hyväksy ne vain, jos luotat tiedostoon:",
+ "37def16a": "Ota nämäkin",
+ "e3206357": "Pidä omat",
+ "af996016": "Suodata tämä kansio",
+ "89ba9e89": "Näytä pikkukuvat myös Luettelo-asettelussa"
 }

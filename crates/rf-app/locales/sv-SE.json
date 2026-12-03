@@ -991,5 +991,10 @@
  "f8634147": "Lägg till i avsnittet Enheter",
  "36613af3": "Ta bort från avsnittet Enheter",
  "bd3c41cf": "Öppna Inställningar och Papperskorgen i en ny flik",
- "32e6819a": "Den öppna mappen stannar där den är. Från Start eller från någon av de två sidorna öppnas de i samma flik."
+ "32e6819a": "Den öppna mappen stannar där den är. Från Start eller från någon av de två sidorna öppnas de i samma flik.",
+ "c7914106": "Den här filen ändrar också de program som smoothyfiles startar. Ta dem bara om du litar på filen:",
+ "37def16a": "Ta dessa också",
+ "e3206357": "Behåll mina",
+ "af996016": "Filtrera den här mappen",
+ "89ba9e89": "Visa miniatyrer även i layouten Lista"
 }

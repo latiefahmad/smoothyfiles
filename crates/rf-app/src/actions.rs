@@ -29,6 +29,7 @@ gpui_kit::actions!(
         ReopenClosedTab,
         FocusAddress,
         FocusSearch,
+        ToggleFilter,
         ToggleHidden,
         OpenTerminal,
         Properties,
@@ -179,6 +180,8 @@ pub fn bind(cx: &mut App) {
         KeyBinding::new("alt-d", FocusAddress, None),
         KeyBinding::new("ctrl-f", FocusSearch, None),
         KeyBinding::new("ctrl-e", FocusSearch, None),
+        // the "Filter by" strip (it could only be opened with the mouse)
+        KeyBinding::new("ctrl-shift-f", ToggleFilter, None),
         KeyBinding::new("ctrl-h", ToggleHidden, None),
         KeyBinding::new("ctrl-shift-`", OpenTerminal, None),
     ]);

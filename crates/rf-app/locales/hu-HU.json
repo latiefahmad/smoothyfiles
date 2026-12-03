@@ -991,5 +991,10 @@
  "f8634147": "Hozzáadás a Meghajtók szakaszhoz",
  "36613af3": "Eltávolítás a Meghajtók szakaszból",
  "bd3c41cf": "A Beállítások és a Lomtár új lapon nyíljon meg",
- "32e6819a": "A megnyitott mappa a helyén marad. A Kezdőlapról vagy a két oldal valamelyikéről ugyanazon a lapon nyílnak meg."
+ "32e6819a": "A megnyitott mappa a helyén marad. A Kezdőlapról vagy a két oldal valamelyikéről ugyanazon a lapon nyílnak meg.",
+ "c7914106": "Ez a fájl a smoothyfiles által indított programokat is módosítja. Csak akkor fogadd el őket, ha megbízol a fájlban:",
+ "37def16a": "Ezeket is elfogadom",
+ "e3206357": "Sajátjaim maradjanak",
+ "af996016": "A mappa szűrése",
+ "89ba9e89": "Miniatűrök megjelenítése a Lista elrendezésben is"
 }

@@ -30,8 +30,8 @@ pub(crate) fn describe(e: &rarchive::Error) -> String {
         E::NotArchive => "Bu dosya bir arşiv değil ya da başı bozuk.".into(),
         E::OldFormat => "Bu, RAR 1.3/1.4 biçiminde çok eski bir arşiv (1990'lar); smoothyfiles bu biçimi açmıyor. WinRAR ya da 7-Zip açabilir.".into(),
         E::Unsupported(what) => unsupported(what),
-        E::Corrupt(what) => format!("Arşiv bozuk ya da yarım inmiş; yeniden indirmeyi deneyin. (Ayrıntı: {what})"),
-        E::BadChecksum(name) => format!("\"{name}\" bozuk çıktı (sağlama tutmuyor). Arşiv hasarlı olabilir; yeniden indirmeyi deneyin."),
+        E::Corrupt(what) => format!("Arşiv bozuk ya da yarım inmiş; yeniden indirmeyi deneyin. Ayrıntı: {what}"),
+        E::BadChecksum(name) => format!("Arşiv hasarlı olabilir; yeniden indirmeyi deneyin. Bozuk çıktı (sağlama tutmuyor): \"{name}\""),
         E::NeedPassword => "Bu arşiv parola ile korunuyor.".into(),
         E::BadPassword => "Parola yanlış.".into(),
     }
@@ -45,15 +45,15 @@ fn unsupported(what: &str) -> String {
         "missing volume" => {
             return "Çok parçalı arşivin bir parçası eksik. Bütün parçaları (.part1.rar, .part2.rar… ya da .rar, .r00, .r01…) aynı klasöre koyup tekrar deneyin.".into();
         }
-        "dictionary larger than 4 GB" => "4 GB'tan büyük sözlük (RAR 7)",
-        "RAR compression method" | "unknown RAR 5 compression version" => "bilinmeyen RAR sıkıştırma yöntemi",
-        "ZIP volume set" => "parçalara bölünmüş ZIP",
-        "ZIP compression or encryption method" | "ZIP compression method" => "ZIP sıkıştırma ya da şifreleme yöntemi (PKWARE güçlü şifreleme olabilir)",
-        "ZIP AES strength" => "ZIP AES şifreleme gücü",
-        "encryption version" | "encryption method" => "şifreleme yöntemi",
-        "members of unknown size" => "boyutu kayıtlı olmayan dosyalar",
-        "unknown header type" => "bilinmeyen başlık türü",
-        w if w.starts_with("7z") => "7z sıkıştırma yöntemi ya da başlık biçimi",
+        "dictionary larger than 4 GB" => "a dictionary larger than 4 GB (RAR 7)",
+        "RAR compression method" | "unknown RAR 5 compression version" => "an unknown RAR compression method",
+        "ZIP volume set" => "a split ZIP",
+        "ZIP compression or encryption method" | "ZIP compression method" => "a ZIP compression or encryption method (possibly PKWARE strong encryption)",
+        "ZIP AES strength" => "a ZIP AES encryption strength",
+        "encryption version" | "encryption method" => "an encryption method",
+        "members of unknown size" => "files with no recorded size",
+        "unknown header type" => "an unknown header type",
+        w if w.starts_with("7z") => "a 7z compression method or header format",
         other => other,
     };
     format!("Bu arşiv henüz desteklenmeyen bir özellik kullanıyor: {feature}.")
@@ -79,6 +79,8 @@ pub(crate) fn mtime(e: &rarchive::Entry) -> Option<std::time::SystemTime> {
 struct Shared<'a> {
     dest: &'a Path,
     only: &'a crate::Only,
+    /// `Options::max_bytes`: the most all the writers may write.
+    max: u64,
     done: AtomicU64,
     cancel: AtomicBool,
     stats: Mutex<ExtractStats>,
@@ -196,7 +198,9 @@ impl rarchive::Sink for DiskSink<'_> {
         let file = loop {
             match std::fs::OpenOptions::new().write(true).create_new(true).open(&target) {
                 Ok(f) => break f,
-                Err(x) if x.kind() == io::ErrorKind::AlreadyExists => target = super::unique_path(&wanted, true),
+                Err(x) if x.kind() == io::ErrorKind::AlreadyExists && super::unique_path(&wanted, true) != target => {
+                    target = super::unique_path(&wanted, true)
+                }
                 Err(x) => {
                     return Err(self.fail(anyhow::Error::new(x).context(format!("Dosya oluşturulamadı: {}", target.display()))));
                 }
@@ -218,7 +222,10 @@ impl rarchive::Sink for DiskSink<'_> {
             return Err(self.fail(anyhow::Error::new(x).context(format!("Yazılamadı: {target}"))));
         }
         o.written += b.len() as u64;
-        self.sh.done.fetch_add(b.len() as u64, Ordering::Relaxed);
+        let done = self.sh.done.fetch_add(b.len() as u64, Ordering::Relaxed) + b.len() as u64;
+        if done > self.sh.max {
+            return Err(self.fail(crate::too_big()));
+        }
         Ok(())
     }
 
@@ -276,6 +283,7 @@ pub(crate) fn extract(
     let sh = Shared {
         dest,
         only,
+        max: crate::MAX_BYTES.with(|m| m.get()),
         done: AtomicU64::new(0),
         // a cancel that is already pending stops the first member
         cancel: AtomicBool::new(cancelled()),

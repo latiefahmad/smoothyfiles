@@ -18,6 +18,7 @@ mod flyout;
 mod layout_panel;
 mod git_ui;
 mod prompt;
+mod text_menu;
 mod hash_panel;
 mod i18n;
 mod i18n_en;
@@ -32,6 +33,7 @@ mod ops;
 mod picker;
 mod places;
 mod settings;
+mod settings_transfer;
 mod shell_view;
 mod select_box;
 mod settings_view;
@@ -472,6 +474,8 @@ pub fn main() {
 
     start_mark("before the app");
     gpui_kit::application().with_assets(gpui_kit::assets::AllAssets).run(move |cx| {
+        // (the shell's launches go off this thread: see rf_win::shell::off_ui)
+        rf_win::shell::mark_ui_thread();
         start_mark("app running");
         gpui_kit::init(cx);
         cx.set_global(settings::Settings::load());

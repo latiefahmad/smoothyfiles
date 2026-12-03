@@ -19,7 +19,33 @@ pub fn ensure_com() {
     }
 }
 
+thread_local! {
+    static UI_THREAD: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+}
+
+/// Marks the calling thread as the interface's (the GPUI thread of the app, DirectLook), first thing when the app runs.
+pub fn mark_ui_thread() {
+    UI_THREAD.with(|c| c.set(true));
+}
+
+/// Runs `f` on a thread of its own when called on the interface's thread, and waits for it; elsewhere runs it here.
+///
+/// WHY (a crash log on issue 674, 1.0.5: "RefCell already borrowed", the stack through `ShellExecuteExW`, `CFSFolder`,
+/// `CallWindowProcW`): `ShellExecuteEx` can pump the calling thread's messages while it works. On the interface's thread that
+/// delivered our own windows' messages while the app was busy handling the click that asked for the launch, and the second borrow
+/// of the app panicked. A thread of its own has no windows to pump for; the interface's thread only waits, without pumping.
+fn off_ui<R: Send>(f: impl FnOnce() -> R + Send) -> R {
+    if !UI_THREAD.with(|c| c.get()) {
+        return f();
+    }
+    std::thread::scope(|s| s.spawn(f).join()).unwrap_or_else(|e| std::panic::resume_unwind(e))
+}
+
 fn exec(path: &Path, verb: Option<&str>, args: Option<&str>) -> anyhow::Result<()> {
+    off_ui(|| exec_here(path, verb, args))
+}
+
+fn exec_here(path: &Path, verb: Option<&str>, args: Option<&str>) -> anyhow::Result<()> {
     ensure_com();
     let file = wide(path);
     let verb_w = verb.map(wide);
@@ -56,6 +82,10 @@ pub fn properties(path: &Path) -> anyhow::Result<()> {
 
 /// Opens a terminal (Windows Terminal if present, else PowerShell) in `dir`.
 pub fn open_terminal(dir: &Path) -> anyhow::Result<()> {
+    off_ui(|| open_terminal_here(dir))
+}
+
+fn open_terminal_here(dir: &Path) -> anyhow::Result<()> {
     let d = wt_escaped(&dir.to_string_lossy());
     let wt = match windows_terminal() {
         Some(wt) => std::process::Command::new(wt).args(["-d", &d]).spawn().is_ok(),

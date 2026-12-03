@@ -95,6 +95,13 @@ pub fn list_drives() -> Vec<Drive> {
 /// How long the list waits for a network drive's name and size (`list_drives`).
 const NETWORK_WAIT: std::time::Duration = std::time::Duration::from_millis(400);
 
+/// Whether drive letter `letter` exists in the system at all right now (one call, nothing is read from the drive): a drive the user
+/// hides from the list still exists; an unplugged one does not.
+pub fn letter_present(letter: char) -> bool {
+    let l = letter.to_ascii_uppercase();
+    l.is_ascii_uppercase() && unsafe { GetLogicalDrives() } & (1 << (l as u32 - 'A' as u32)) != 0
+}
+
 fn kind_of(letter: char) -> DriveKind {
     let w = wide(format!("{letter}:\\"));
     match unsafe { GetDriveTypeW(PCWSTR(w.as_ptr())) } {

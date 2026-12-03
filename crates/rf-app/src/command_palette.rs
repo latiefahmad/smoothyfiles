@@ -3,7 +3,7 @@
 use std::path::PathBuf;
 
 use gpui_kit::assets::IconName as L;
-use gpui_kit::component::input::{Input, InputEvent, InputState};
+use gpui_kit::component::input::{InputEvent, InputState};
 use gpui_kit::component::{Icon, h_flex, v_flex};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
@@ -43,6 +43,7 @@ fn commands() -> Vec<Cmd> {
         cmd!("Geri dönüşüm kutusu", "", L::Trash, GoRecycleBin),
         cmd!("Adres çubuğuna git", "Ctrl+L", L::TextCursorInput, FocusAddress),
         cmd!("Ara", "Ctrl+F", L::Search, FocusSearch),
+        cmd!("Bu klasörü filtrele", "Ctrl+Shift+F", L::ListFilter, ToggleFilter),
         cmd!("Gizli öğeleri göster/gizle", "Ctrl+H", L::Eye, ToggleHidden),
         cmd!("Detay görünümü", "Ctrl+Shift+1", L::List, ViewDetails),
         cmd!("Izgara görünümü", "Ctrl+Shift+2", L::LayoutGrid, ViewGrid),
@@ -56,8 +57,8 @@ fn commands() -> Vec<Cmd> {
         cmd!("Her zaman üstte", "", L::Pin, ToggleAlwaysOnTop),
         cmd!("Kompakt görünüm", "", L::PictureInPicture2, ToggleCompactOverlay),
         cmd!("Klasör takma adına git", "@", L::AtSign, GoToFolderAlias),
-        cmd!("Sağa döndür", "", L::RotateCw, RotateRight),
-        cmd!("Sola döndür", "", L::RotateCcw, RotateLeft),
+        cmd!("Sağa döndür", "", L::RotateCwSquare, RotateRight),
+        cmd!("Sola döndür", "", L::RotateCcwSquare, RotateLeft),
         cmd!("Simgeleri küçült", "Ctrl+-", L::ZoomOut, ZoomOut),
         cmd!("Çift panel aç/kapat", "Ctrl+Shift+D", L::Columns2, ToggleDualPane),
         cmd!("Panel değiştir", "F6", L::ArrowLeftRight, SwitchPane),
@@ -289,7 +290,7 @@ impl Render for CommandPalette {
                             .rounded(theme::RADIUS_SM)
                             .bg(p.hover)
                             .child(
-                                Input::new(&self.input)
+                                crate::text_menu::input(&self.input)
                                     .appearance(false)
                                     .prefix(Icon::new(L::Command).size(px(14.)).text_color(p.text_secondary)),
                             ),
