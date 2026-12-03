@@ -979,5 +979,17 @@
   "9f5921ef": "More",
   "4362d909": "Searching the index…",
   "9ae8e281": "Asking Windows Search…",
-  "d9440a71": "Scanning the disk…"
+  "d9440a71": "Scanning the disk…",
+  "abbae389": "il y a {n} min",
+  "a5e76f2f": "il y a {n} h",
+  "4f52ae9d": "il y a {n} jours",
+ "96c3efbc": "Programmes qui l'utilisent",
+ "1e4e844c": "Aucun programme ne l'utilise",
+ "13d0dbab": "Aucun programme n'a ces éléments ouverts pour le moment.",
+ "f40b1002": "Programmes utilisant ces éléments",
+ "bf0c07d8": "Windows ne peut pas le déterminer pour le moment.",
+ "f8634147": "Ajouter à la section Lecteurs",
+ "36613af3": "Retirer de la section Lecteurs",
+ "bd3c41cf": "Ouvrir les Paramètres et la Corbeille dans un nouvel onglet",
+ "32e6819a": "Le dossier ouvert reste en place. Depuis l'Accueil ou l'une des deux pages, ils s'ouvrent dans le même onglet."
 }

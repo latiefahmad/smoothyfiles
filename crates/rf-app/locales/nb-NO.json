@@ -979,5 +979,17 @@
   "9f5921ef": "More",
   "4362d909": "Searching the index…",
   "9ae8e281": "Asking Windows Search…",
-  "d9440a71": "Scanning the disk…"
+  "d9440a71": "Scanning the disk…",
+  "abbae389": "{n} min siden",
+  "a5e76f2f": "{n} t siden",
+  "4f52ae9d": "{n} dager siden",
+ "96c3efbc": "Programmer som bruker den",
+ "1e4e844c": "Ingen program bruker den",
+ "13d0dbab": "Ingen program har disse elementene åpne akkurat nå.",
+ "f40b1002": "Programmer som bruker disse elementene",
+ "bf0c07d8": "Windows kunne ikke fastslå dette akkurat nå.",
+ "f8634147": "Legg til i Enheter-delen",
+ "36613af3": "Fjern fra Enheter-delen",
+ "bd3c41cf": "Åpne Innstillinger og Papirkurv i en ny fane",
+ "32e6819a": "Den åpne mappen blir der den er. Fra Hjem eller fra en av de to sidene åpnes de i samme fane."
 }

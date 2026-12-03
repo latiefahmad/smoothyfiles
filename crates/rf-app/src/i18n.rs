@@ -215,6 +215,30 @@ pub fn set(lang: Lang) {
         Ordering::Relaxed,
     );
     rf_core::format::set_english(l != Lang::Tr);
+    rf_core::format::set_relative_words(relative_words);
+}
+
+/// The words of the relative times ("5 minutes ago") in the active language, for `rf-core` (which has no table of its own).
+///
+/// "Just now" is the Start panel's own text. The three counted ones are templates ("{n} min ago", "vor {n} Min.", "3 分钟前"),
+/// because the place of the number differs: Turkish puts it first ("5 dakika önce"), German and Chinese do not. A language
+/// that has not translated them falls back to English, as every other missing text does.
+fn relative_words(kind: rf_core::format::Relative) -> &'static str {
+    use rf_core::format::Relative;
+    match kind {
+        Relative::Now => t("Az önce"),
+        Relative::Minute => ago_template("@ago_minute", "{n} dakika önce", "{n} min ago"),
+        Relative::Hour => ago_template("@ago_hour", "{n} saat önce", "{n} h ago"),
+        Relative::Day => ago_template("@ago_day", "{n} gün önce", "{n} d ago"),
+    }
+}
+
+/// A relative time's template: the language's own ("@ago_minute"), else Turkish or English.
+fn ago_template(key: &str, tr: &'static str, en: &'static str) -> &'static str {
+    if is_tr() {
+        return tr;
+    }
+    template(key).unwrap_or(en)
 }
 
 /// The active (resolved) language.

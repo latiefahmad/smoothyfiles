@@ -1,6 +1,7 @@
 //! English translations: (Turkish source string, English). Generated table; keep keys unique.
 
 pub const EN: &[(&str, &str)] = &[
+    ("Az önce", "Just now"),
     ("Aranacak metin", "Text to find"),
     ("Yerine yazılacak", "Replace with"),
     ("Tatil_{n:03}", "Holiday_{n:03}"),
@@ -122,6 +123,8 @@ pub const EN: &[(&str, &str)] = &[
     ("Dosya konumunu aç", "Open file location"),
     ("Yeni sekmede aç", "Open in new tab"),
     ("Kenar çubuğuna sabitle", "Pin to sidebar"),
+    ("Sürücüler bölümüne ekle", "Add to the Drives section"),
+    ("Sürücüler bölümünden kaldır", "Remove from the Drives section"),
     ("Yolu kopyala\tCtrl+Shift+C", "Copy path\tCtrl+Shift+C"),
     ("Toplu yeniden adlandır…\tF2", "Bulk rename…\tF2"),
     ("Buraya çıkar", "Extract here"),
@@ -521,6 +524,8 @@ pub const EN: &[(&str, &str)] = &[
     ("Vazgeç", "Discard"),
     ("Sonra", "Later"),
     ("İndirildi:", "Downloaded:"),
+    ("Yeni sürüm var:", "New version available:"),
+    ("İndir", "Download"),
     ("Verilen", "Issued to"),
     ("Veren", "Issued by"),
     ("Geçerlilik", "Valid"),
@@ -756,6 +761,8 @@ pub const EN: &[(&str, &str)] = &[
     ("Yalnızca klasörler", "Folders only"),
     ("Her zaman", "Always"),
     ("Klasörleri yeni sekmede aç", "Open folders in a new tab"),
+    ("Ayarlar ve Geri Dönüşüm Kutusu yeni sekmede açılsın", "Open Settings and the Recycle Bin in a new tab"),
+    ("Açık klasör yerinde kalır. Giriş sayfasından ya da bu iki sayfadan birinden açılınca aynı sekmede açılırlar.", "The open folder stays where it is. Opened from Home or from one of these two pages, they open in the same tab."),
     ("Silmeden önce onay iste", "Confirm before deleting"),
     ("Yalnızca kalıcı silmede", "Only for permanent deletion"),
     ("Uzantı değişince uyar", "Warn when the extension changes"),
@@ -1150,4 +1157,9 @@ pub const EN: &[(&str, &str)] = &[
     ("Dizinde aranıyor…", "Searching the index…"),
     ("Windows Arama'ya soruluyor…", "Asking Windows Search…"),
     ("Disk taranıyor…", "Scanning the disk…"),
+    ("Kullanan programlar", "Programs using it"),
+    ("Kullanan program yok", "No program is using it"),
+    ("Bu öğeleri şu anda açık tutan bir program yok.", "No program has these items open right now."),
+    ("Bu öğeleri kullanan programlar", "Programs using these items"),
+    ("Windows bunu şu anda söyleyemedi.", "Windows could not tell this right now."),
 ];

@@ -979,5 +979,17 @@
   "9f5921ef": "More",
   "4362d909": "Searching the index…",
   "9ae8e281": "Asking Windows Search…",
-  "d9440a71": "Scanning the disk…"
+  "d9440a71": "Scanning the disk…",
+  "abbae389": "{n} min ├«n urm─â",
+  "a5e76f2f": "{n} h ├«n urm─â",
+  "4f52ae9d": "{n} zile ├«n urm─â",
+ "96c3efbc": "Programe care le folosesc",
+ "1e4e844c": "Niciun program nu le folosește",
+ "13d0dbab": "Niciun program nu are deschise aceste elemente acum.",
+ "f40b1002": "Programe care folosesc aceste elemente",
+ "bf0c07d8": "Windows nu poate stabili acest lucru acum.",
+ "f8634147": "Adaugă în secțiunea Unități",
+ "36613af3": "Elimină din secțiunea Unități",
+ "bd3c41cf": "Deschide Setările și Coșul de reciclare într-o filă nouă",
+ "32e6819a": "Folderul deschis rămâne pe loc. Din Acasă sau din una dintre cele două pagini se deschid în aceeași filă."
 }

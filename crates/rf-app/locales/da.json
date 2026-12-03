@@ -979,5 +979,17 @@
   "9f5921ef": "More",
   "4362d909": "Searching the index…",
   "9ae8e281": "Asking Windows Search…",
-  "d9440a71": "Scanning the disk…"
+  "d9440a71": "Scanning the disk…",
+  "abbae389": "{n} min siden",
+  "a5e76f2f": "{n} t siden",
+  "4f52ae9d": "{n} dage siden",
+ "96c3efbc": "Programmer der bruger det",
+ "1e4e844c": "Ingen program bruger det",
+ "13d0dbab": "Ingen program har disse elementer åbne lige nu.",
+ "f40b1002": "Programmer der bruger disse elementer",
+ "bf0c07d8": "Windows kan ikke oplyse dette lige nu.",
+ "f8634147": "Tilføj til afsnittet Drev",
+ "36613af3": "Fjern fra afsnittet Drev",
+ "bd3c41cf": "Åbn Indstillinger og Papirkurv i en ny fane",
+ "32e6819a": "Den åbne mappe bliver, hvor den er. Fra Start eller fra en af de to sider åbnes de i samme fane."
 }

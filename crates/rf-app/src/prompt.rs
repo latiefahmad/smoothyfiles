@@ -93,6 +93,12 @@ pub fn show_secret(title: impl Into<SharedString>, message: Option<String>, plac
     show_inner(title, message, Some((String::new(), placeholder)), true, Vec::new(), buttons, window, cx)
 }
 
+/// A message with one OK button (no question).
+pub fn notice(title: impl Into<SharedString>, message: String, window: &mut Window, cx: &mut App) {
+    let ok = Button::new(crate::t!("Tamam"), Kind::Primary, |_, _, _| Ok(()));
+    show(title, Some(message), None, vec![ok], window, cx);
+}
+
 #[allow(clippy::too_many_arguments)]
 fn show_inner(
     title: impl Into<SharedString>,

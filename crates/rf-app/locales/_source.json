@@ -5886,5 +5886,77 @@
   "key": "Disk taranıyor…",
   "tr": "Disk taranıyor…",
   "en": "Scanning the disk…"
+ },
+ {
+  "id": "abbae389",
+  "key": "@ago_minute",
+  "tr": "{n} dakika ├Ânce",
+  "en": "{n} min ago"
+ },
+ {
+  "id": "a5e76f2f",
+  "key": "@ago_hour",
+  "tr": "{n} saat ├Ânce",
+  "en": "{n} h ago"
+ },
+ {
+  "id": "4f52ae9d",
+  "key": "@ago_day",
+  "tr": "{n} g├╝n ├Ânce",
+  "en": "{n} d ago"
+ },
+ {
+  "id": "96c3efbc",
+  "key": "Kullanan programlar",
+  "tr": "Kullanan programlar",
+  "en": "Programs using it"
+ },
+ {
+  "id": "1e4e844c",
+  "key": "Kullanan program yok",
+  "tr": "Kullanan program yok",
+  "en": "No program is using it"
+ },
+ {
+  "id": "13d0dbab",
+  "key": "Bu öğeleri şu anda açık tutan bir program yok.",
+  "tr": "Bu öğeleri şu anda açık tutan bir program yok.",
+  "en": "No program has these items open right now."
+ },
+ {
+  "id": "f40b1002",
+  "key": "Bu öğeleri kullanan programlar",
+  "tr": "Bu öğeleri kullanan programlar",
+  "en": "Programs using these items"
+ },
+ {
+  "id": "bf0c07d8",
+  "key": "Windows bunu şu anda söyleyemedi.",
+  "tr": "Windows bunu şu anda söyleyemedi.",
+  "en": "Windows could not tell this right now."
+ },
+ {
+  "id": "f8634147",
+  "key": "Sürücüler bölümüne ekle",
+  "tr": "Sürücüler bölümüne ekle",
+  "en": "Add to the Drives section"
+ },
+ {
+  "id": "36613af3",
+  "key": "Sürücüler bölümünden kaldır",
+  "tr": "Sürücüler bölümünden kaldır",
+  "en": "Remove from the Drives section"
+ },
+ {
+  "id": "bd3c41cf",
+  "key": "Ayarlar ve Geri Dönüşüm Kutusu yeni sekmede açılsın",
+  "tr": "Ayarlar ve Geri Dönüşüm Kutusu yeni sekmede açılsın",
+  "en": "Open Settings and the Recycle Bin in a new tab"
+ },
+ {
+  "id": "32e6819a",
+  "key": "Açık klasör yerinde kalır. Giriş sayfasından ya da bu iki sayfadan birinden açılınca aynı sekmede açılırlar.",
+  "tr": "Açık klasör yerinde kalır. Giriş sayfasından ya da bu iki sayfadan birinden açılınca aynı sekmede açılırlar.",
+  "en": "The open folder stays where it is. From Home or from one of the two pages they open in the same tab."
  }
 ]

@@ -979,5 +979,17 @@
   "9f5921ef": "More",
   "4362d909": "Searching the index…",
   "9ae8e281": "Asking Windows Search…",
-  "d9440a71": "Scanning the disk…"
+  "d9440a71": "Scanning the disk…",
+  "abbae389": "{n} mnt lalu",
+  "a5e76f2f": "{n} j lalu",
+  "4f52ae9d": "{n} hari lalu",
+ "96c3efbc": "Program yang menggunakannya",
+ "1e4e844c": "Tidak ada program yang menggunakannya",
+ "13d0dbab": "Saat ini tidak ada program yang membuka item ini.",
+ "f40b1002": "Program yang menggunakan item ini",
+ "bf0c07d8": "Windows belum dapat memberi tahu hal ini saat ini.",
+ "f8634147": "Tambahkan ke bagian Drive",
+ "36613af3": "Hapus dari bagian Drive",
+ "bd3c41cf": "Buka Pengaturan dan Recycle Bin di tab baru",
+ "32e6819a": "Folder yang terbuka tetap di tempatnya. Dari Beranda atau salah satu dari dua halaman itu, keduanya terbuka di tab yang sama."
 }

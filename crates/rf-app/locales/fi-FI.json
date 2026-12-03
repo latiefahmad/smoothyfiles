@@ -979,5 +979,17 @@
   "9f5921ef": "More",
   "4362d909": "Searching the index…",
   "9ae8e281": "Asking Windows Search…",
-  "d9440a71": "Scanning the disk…"
+  "d9440a71": "Scanning the disk…",
+  "abbae389": "{n} min sitten",
+  "a5e76f2f": "{n} t sitten",
+  "4f52ae9d": "{n} p├ñiv├ñ├ñ sitten",
+ "96c3efbc": "Tätä käyttävät ohjelmat",
+ "1e4e844c": "Mikään ohjelma ei käytä sitä",
+ "13d0dbab": "Mikään ohjelma ei ole parhaillaan avannut näitä kohteita.",
+ "f40b1002": "Näitä kohteita käyttävät ohjelmat",
+ "bf0c07d8": "Windows ei voinut selvittää tätä juuri nyt.",
+ "f8634147": "Lisää Asemat-osioon",
+ "36613af3": "Poista Asemat-osiosta",
+ "bd3c41cf": "Avaa Asetukset ja Roskakori uudessa välilehdessä",
+ "32e6819a": "Avoin kansio pysyy paikallaan. Aloitussivulta tai jommaltakummalta näistä sivuista ne avautuvat samaan välilehteen."
 }

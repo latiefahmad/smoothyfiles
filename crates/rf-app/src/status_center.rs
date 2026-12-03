@@ -35,6 +35,9 @@ pub struct OpState {
     cancel: Arc<AtomicBool>,
     /// Our copy engine waits while set (the shell engine ignores it).
     paused: Arc<AtomicBool>,
+    /// The names of the items it works on, for its card's tooltip when there are several (issue 296: "aaaa + 6 more" told
+    /// which seven files only of the first).
+    names: Vec<String>,
     started: Instant,
 }
 
@@ -139,7 +142,7 @@ pub fn start(
     cx: &mut App,
     title: String,
     work: impl FnOnce(Arc<Tracker>) -> anyhow::Result<bool> + Send + 'static,
-) {
+) -> u64 {
     start_with(cx, title, work, None)
 }
 
@@ -152,8 +155,8 @@ pub fn start_with(
     title: String,
     work: impl FnOnce(Arc<Tracker>) -> anyhow::Result<bool> + Send + 'static,
     on_done: Option<OnDone>,
-) {
-    let Some(entity) = cx.try_global::<OpsGlobal>().map(|g| g.0.clone()) else { return };
+) -> u64 {
+    let Some(entity) = cx.try_global::<OpsGlobal>().map(|g| g.0.clone()) else { return u64::MAX };
     let cancel = Arc::new(AtomicBool::new(false));
     let paused = Arc::new(AtomicBool::new(false));
     // questions about the operation go to the window it was started from
@@ -171,6 +174,7 @@ pub fn start_with(
             phase: OpPhase::Running,
             cancel: cancel.clone(),
             paused: paused.clone(),
+            names: Vec::new(),
             started: Instant::now(),
         });
         cx.notify();
@@ -291,11 +295,48 @@ pub fn start_with(
         }
     })
     .detach();
+    id
 }
 
 fn short(p: &Path) -> String {
     rf_core::history::display_name(p)
 }
+
+/// Gives operation `id` the names of the items it works on (its card's tooltip lists them when there are several).
+pub fn set_names(cx: &mut App, id: u64, paths: &[std::path::PathBuf]) {
+    if paths.len() < 2 {
+        return;
+    }
+    let names: Vec<String> = paths.iter().map(|p| rf_core::history::display_name(p)).collect();
+    let Some(entity) = cx.try_global::<OpsGlobal>().map(|g| g.0.clone()) else { return };
+    entity.update(cx, |ops, _| {
+        if let Some(op) = ops.ops.iter_mut().find(|o| o.id == id) {
+            op.names = names;
+        }
+    });
+}
+
+/// The tooltip of a card's title: the title, and under it the items' names one a line (at most [`NAMES_SHOWN`], then how many
+/// more). Pure.
+fn title_tooltip(title: &str, names: &[String]) -> String {
+    if names.len() < 2 {
+        return title.to_string();
+    }
+    let mut out = String::from(title);
+    for n in names.iter().take(NAMES_SHOWN) {
+        out.push('\n');
+        out.push_str("• ");
+        out.push_str(n);
+    }
+    if names.len() > NAMES_SHOWN {
+        out.push('\n');
+        out.push_str(&format!("{} {}", names.len() - NAMES_SHOWN, t!("öğe daha")));
+    }
+    out
+}
+
+/// How many names a card's tooltip lists.
+const NAMES_SHOWN: usize = 20;
 
 /// Copy/move with progress in the Status Center.
 pub fn transfer(cx: &mut App, kind: Transfer, sources: Vec<std::path::PathBuf>, dest: std::path::PathBuf) {
@@ -337,8 +378,9 @@ fn transfer_inner(
     let arrived = Arc::new(std::sync::Mutex::new(Vec::<std::path::PathBuf>::new()));
     let landed = arrived.clone();
     let top = dest.clone();
+    let listed = sources.clone();
     let on_done: Option<OnDone> = after.map(|f| -> OnDone { Box::new(move |_, cx: &mut App| f(std::mem::take(&mut *arrived.lock().unwrap()), cx)) });
-    start_with(cx, title, move |t| {
+    let id = start_with(cx, title, move |t| {
         t.set_verify(verify);
         t.limit.store(limit, Ordering::Relaxed);
         // our engine (conflicts asked in one list); Windows' engine when it is turned off
@@ -358,12 +400,24 @@ fn transfer_inner(
                 }
             }
         }
+        // what came onto this PC from elsewhere (another drive, a phone, a share) is noted for Home's recent list (issue 421)
+        if comes_from_elsewhere(&sources, &top) {
+            crate::places::note_arrivals(&tops);
+        }
         *landed.lock().unwrap() = tops;
         if record && !pairs.is_empty() {
             crate::undo::push(crate::undo::UndoOp::Transferred { kind, pairs });
         }
         r
     }, on_done);
+    set_names(cx, id, &listed);
+}
+
+/// Whether a copy or a move brings things from another drive, a phone or a share onto `dest` (not just from one folder of the same
+/// drive to another). Pure.
+fn comes_from_elsewhere(sources: &[std::path::PathBuf], dest: &Path) -> bool {
+    let root = |p: &Path| p.components().next().map(|c| c.as_os_str().to_string_lossy().to_lowercase());
+    sources.iter().any(|s| s.to_string_lossy().starts_with("shell:") || root(s) != root(dest))
 }
 
 /// A copy or move cut off by a crash or a shutdown: asked about once the main window is up
@@ -561,7 +615,8 @@ pub fn delete_ex(cx: &mut App, paths: Vec<std::path::PathBuf>, permanent: bool, 
         format!("{} {}", t!("Geri dönüşüm kutusuna taşınıyor:"), crate::i18n::items(paths.len()))
     };
     let fast = cx.global::<crate::settings::Settings>().fast_file_ops;
-    start(cx, title, move |t| {
+    let listed = paths.clone();
+    let id = start(cx, title, move |t| {
         // permanent: our parallel delete (the shell takes what it can't); recycle bin: the shell
         let r = if permanent && fast {
             rf_win::fastdelete::delete_permanent(&paths, t.clone(), rf_win::fastdelete::threads_for(&paths))
@@ -574,6 +629,7 @@ pub fn delete_ex(cx: &mut App, paths: Vec<std::path::PathBuf>, permanent: bool, 
         }
         r
     });
+    set_names(cx, id, &listed);
 }
 
 /// Title-bar button (top right, like Files): idle icon, a progress bar under it while work
@@ -789,6 +845,7 @@ fn render_op(ops: &Entity<Ops>, op: &OpState, p: &Palette) -> AnyElement {
     let pause = op.paused.clone();
     let is_paused = op.paused.load(Ordering::Relaxed);
     let running = op.phase == OpPhase::Running;
+    let tip = title_tooltip(&op.title, &op.names);
     let (ops_e, op_id) = (ops.clone(), op.id);
     let (status, color, icon) = match &op.phase {
         OpPhase::Running if is_paused => (t!("Duraklatıldı").to_string(), p.text_secondary, L::Pause),
@@ -831,7 +888,16 @@ fn render_op(ops: &Entity<Ops>, op: &OpState, p: &Palette) -> AnyElement {
                 .flex_1()
                 .min_w_0()
                 .gap_1()
-                .child(div().text_sm().overflow_hidden().text_ellipsis().whitespace_nowrap().child(op.title.clone()))
+                .child(
+                    div()
+                        .id(("op-title", op.id as usize))
+                        .text_sm()
+                        .overflow_hidden()
+                        .text_ellipsis()
+                        .whitespace_nowrap()
+                        .tooltip(move |w, cx| gpui_kit::component::tooltip::Tooltip::new(tip.clone()).build(w, cx))
+                        .child(op.title.clone()),
+                )
                 .when(running, |d| {
                     d.child(
                         div()
@@ -929,6 +995,18 @@ fn fmt_duration_with(secs: f32, (sec, min, hour): (&str, &str, &str)) -> String 
 #[cfg(test)]
 mod tests {
     use super::fmt_duration_with;
+
+    /// Issue 296: several items' card lists their names under the pointer, not only the first and a count.
+    #[test]
+    fn a_cards_tooltip_names_every_item() {
+        let names: Vec<String> = (1..=3).map(|i| format!("f{i}.txt")).collect();
+        let tip = super::title_tooltip("Siliniyor: f1.txt ve 2 öğe daha", &names);
+        assert_eq!(tip.lines().count(), 4);
+        assert!(tip.contains("• f3.txt"));
+        assert_eq!(super::title_tooltip("bir", &names[..1]), "bir", "one item: the title alone");
+        let many: Vec<String> = (0..25).map(|i| i.to_string()).collect();
+        assert_eq!(super::title_tooltip("t", &many).lines().count(), 1 + super::NAMES_SHOWN + 1);
+    }
 
     #[test]
     fn durations() {

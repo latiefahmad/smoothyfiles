@@ -979,5 +979,17 @@
   "9f5921ef": "More",
   "4362d909": "Searching the index…",
   "9ae8e281": "Asking Windows Search…",
-  "d9440a71": "Scanning the disk…"
+  "d9440a71": "Scanning the disk…",
+  "abbae389": "{n} min atr├ís",
+  "a5e76f2f": "{n} h atr├ís",
+  "4f52ae9d": "{n} dias atr├ís",
+ "96c3efbc": "Programas que o utilizam",
+ "1e4e844c": "Nenhum programa o está a utilizar",
+ "13d0dbab": "Nenhum programa tem estes itens abertos neste momento.",
+ "f40b1002": "Programas que utilizam estes itens",
+ "bf0c07d8": "O Windows não consegue indicar isto neste momento.",
+ "f8634147": "Adicionar à secção Unidades",
+ "36613af3": "Remover da secção Unidades",
+ "bd3c41cf": "Abrir as Definições e a Reciclagem num novo separador",
+ "32e6819a": "A pasta aberta fica onde está. A partir do Início ou de uma das duas páginas, abrem no mesmo separador."
 }

@@ -56,12 +56,36 @@ pub fn properties(path: &Path) -> anyhow::Result<()> {
 
 /// Opens a terminal (Windows Terminal if present, else PowerShell) in `dir`.
 pub fn open_terminal(dir: &Path) -> anyhow::Result<()> {
-    let d = dir.to_string_lossy().to_string();
-    let wt = std::process::Command::new("wt.exe").args(["-d", &d]).spawn();
-    if wt.is_err() {
-        std::process::Command::new("powershell.exe").current_dir(dir).spawn()?;
+    let d = wt_escaped(&dir.to_string_lossy());
+    let wt = match windows_terminal() {
+        Some(wt) => std::process::Command::new(wt).args(["-d", &d]).spawn().is_ok(),
+        None => false,
+    };
+    if !wt {
+        std::process::Command::new(powershell()).current_dir(dir).spawn()?;
     }
     Ok(())
+}
+
+/// Windows Terminal by its full path (the app alias Windows puts in the user's WindowsApps folder), `None` when it is not installed.
+///
+/// The programs are named by their full paths: a bare name is looked for in more places than Windows' own.
+fn windows_terminal() -> Option<std::path::PathBuf> {
+    let p = std::path::PathBuf::from(std::env::var_os("LOCALAPPDATA")?).join(r"Microsoft\WindowsApps\wt.exe");
+    // (the alias is a reparse point of its own kind: looked at itself, not followed)
+    std::fs::symlink_metadata(&p).is_ok().then_some(p)
+}
+
+/// Windows PowerShell by its full path in the Windows folder (see [`windows_terminal`] for why).
+fn powershell() -> std::path::PathBuf {
+    let root = std::env::var_os("SystemRoot").map(std::path::PathBuf::from).unwrap_or_else(|| std::path::PathBuf::from(r"C:\Windows"));
+    root.join(r"System32\WindowsPowerShell\v1.0\powershell.exe")
+}
+
+/// A folder for Windows Terminal's `-d`: Windows Terminal reads `;` as a separator of its own, even inside an argument; `\;` is its
+/// escape for a plain semicolon.
+fn wt_escaped(dir: &str) -> String {
+    dir.replace(';', r"\;")
 }
 
 /// Yes/No warning box owned by `owner` (call on the STA shell thread). True on "Yes".

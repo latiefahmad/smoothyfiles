@@ -979,5 +979,17 @@
   "9f5921ef": "More",
   "4362d909": "Searching the index…",
   "9ae8e281": "Asking Windows Search…",
-  "d9440a71": "Scanning the disk…"
+  "d9440a71": "Scanning the disk…",
+  "abbae389": "{n} min zp─øt",
+  "a5e76f2f": "{n} h zp─øt",
+  "4f52ae9d": "{n} dn├¡ zp─øt",
+ "96c3efbc": "Programy, které ho používají",
+ "1e4e844c": "Žádný program ho nepoužívá",
+ "13d0dbab": "Žádný program tyto položky právě nemá otevřené.",
+ "f40b1002": "Programy používající tyto položky",
+ "bf0c07d8": "Windows to teď nedokázaly zjistit.",
+ "f8634147": "Přidat do sekce Jednotky",
+ "36613af3": "Odebrat ze sekce Jednotky",
+ "bd3c41cf": "Otevírat Nastavení a Koš na nové kartě",
+ "32e6819a": "Otevřená složka zůstane, kde je. Z Domů nebo z jedné z těchto dvou stránek se otevřou na stejné kartě."
 }

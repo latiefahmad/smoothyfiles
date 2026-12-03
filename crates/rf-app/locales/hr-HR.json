@@ -979,5 +979,17 @@
   "9f5921ef": "More",
   "4362d909": "Searching the index…",
   "9ae8e281": "Asking Windows Search…",
-  "d9440a71": "Scanning the disk…"
+  "d9440a71": "Scanning the disk…",
+  "abbae389": "prije {n} min",
+  "a5e76f2f": "prije {n} h",
+  "4f52ae9d": "prije {n} dana",
+ "96c3efbc": "Programi koji ga koriste",
+ "1e4e844c": "Nijedan program ga ne koristi",
+ "13d0dbab": "Nijedan program trenutačno nema otvorene ove stavke.",
+ "f40b1002": "Programi koji koriste ove stavke",
+ "bf0c07d8": "Windows to trenutačno ne može utvrditi.",
+ "f8634147": "Dodaj u odjeljak Pogoni",
+ "36613af3": "Ukloni iz odjeljka Pogoni",
+ "bd3c41cf": "Otvaraj Postavke i Koš za smeće u novoj kartici",
+ "32e6819a": "Otvorena mapa ostaje gdje jest. S Početne ili s jedne od te dvije stranice otvaraju se u istoj kartici."
 }

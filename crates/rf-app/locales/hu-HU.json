@@ -979,5 +979,17 @@
   "9f5921ef": "More",
   "4362d909": "Searching the index…",
   "9ae8e281": "Asking Windows Search…",
-  "d9440a71": "Scanning the disk…"
+  "d9440a71": "Scanning the disk…",
+  "abbae389": "{n} perc ezel┼ætt",
+  "a5e76f2f": "{n} ├│ ezel┼ætt",
+  "4f52ae9d": "{n} nap ezel┼ætt",
+ "96c3efbc": "Ezt használó programok",
+ "1e4e844c": "Egyetlen program sem használja",
+ "13d0dbab": "Jelenleg egyetlen program sincs megnyitva ezekkel az elemekkel.",
+ "f40b1002": "Ezeket az elemeket használó programok",
+ "bf0c07d8": "A Windows jelenleg nem tudja megállapítani.",
+ "f8634147": "Hozzáadás a Meghajtók szakaszhoz",
+ "36613af3": "Eltávolítás a Meghajtók szakaszból",
+ "bd3c41cf": "A Beállítások és a Lomtár új lapon nyíljon meg",
+ "32e6819a": "A megnyitott mappa a helyén marad. A Kezdőlapról vagy a két oldal valamelyikéről ugyanazon a lapon nyílnak meg."
 }

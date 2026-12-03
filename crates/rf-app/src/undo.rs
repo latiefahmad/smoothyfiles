@@ -12,6 +12,8 @@ use rf_win::fileops::Transfer;
 pub enum UndoOp {
     Renamed { from: PathBuf, to: PathBuf },
     Created { path: PathBuf },
+    /// Several items made by one command (the shortcuts of "Paste shortcut" or "Create shortcut"): one Ctrl+Z takes them all away.
+    CreatedAll { paths: Vec<PathBuf> },
     /// (source, result) pairs reported by the shell.
     Transferred { kind: Transfer, pairs: Vec<(PathBuf, PathBuf)> },
     /// (original path, path inside the Recycle Bin)
@@ -37,6 +39,11 @@ fn peek(op: Option<&UndoOp>) -> Option<String> {
     Some(match op {
         UndoOp::Renamed { to, .. } => format!("{} → {}", crate::i18n::tx("yeniden adlandırma", "rename"), leaf(to)),
         UndoOp::Created { path } => format!("{} {}", crate::i18n::tx("oluşturuldu", "created"), leaf(path)),
+        UndoOp::CreatedAll { paths } => format!(
+            "{} {}",
+            paths.len(),
+            crate::i18n::tx("öğe oluşturuldu", if paths.len() == 1 { "item created" } else { "items created" })
+        ),
         UndoOp::Transferred { kind: Transfer::Copy, pairs } =>
             format!("{} {}", pairs.len(), crate::i18n::tx("öğe kopyalandı", if pairs.len() == 1 { "item copied" } else { "items copied" })),
         UndoOp::Transferred { kind: Transfer::Move, pairs } =>
@@ -60,7 +67,7 @@ pub fn push(op: UndoOp) {
 pub fn undo(cx: &mut App) {
     let Some(op) = STACK.lock().pop() else { return };
     // creating an item can't be replayed (its contents may have changed), everything else can
-    if !matches!(op, UndoOp::Created { .. }) {
+    if !matches!(op, UndoOp::Created { .. } | UndoOp::CreatedAll { .. }) {
         REDO.lock().push(op.clone());
     }
     match op {
@@ -71,6 +78,7 @@ pub fn undo(cx: &mut App) {
             });
         }
         UndoOp::Created { path } => crate::status_center::delete_ex(cx, vec![path], false, false),
+        UndoOp::CreatedAll { paths } => crate::status_center::delete_ex(cx, paths, false, false),
         UndoOp::Transferred { kind: Transfer::Copy, pairs } => {
             crate::status_center::delete_ex(cx, pairs.into_iter().map(|(_, dst)| dst).collect(), false, false)
         }
@@ -118,7 +126,7 @@ pub fn redo(cx: &mut App) {
                 rf_win::fileops::rename(&from, &name)
             });
         }
-        UndoOp::Created { .. } => {}
+        UndoOp::Created { .. } | UndoOp::CreatedAll { .. } => {}
         UndoOp::Transferred { kind, pairs } => {
             let mut groups: std::collections::BTreeMap<PathBuf, Vec<PathBuf>> = Default::default();
             for (src, dst) in pairs {

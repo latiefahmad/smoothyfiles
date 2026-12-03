@@ -148,6 +148,129 @@ struct Cols {
 #[derive(Clone)]
 struct ColumnResize;
 struct ColumnGhost;
+/// A Details column header in the hand, to be put in another place (Explorer moves a column by dragging its header).
+#[derive(Clone, Copy)]
+struct ColumnMove(ColKey);
+
+/// The Details columns after Name that can be put in another order. (Name stays first: it stands still while the others scroll.)
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum ColKey {
+    Tags,
+    Git,
+    Sync,
+    GitMessage,
+    GitAuthor,
+    GitDate,
+    GitHash,
+    Modified,
+    Created,
+    Kind,
+    Size,
+}
+
+impl ColKey {
+    /// The order they always stood in.
+    pub(crate) const DEFAULT: [ColKey; 11] = [
+        ColKey::Tags,
+        ColKey::Git,
+        ColKey::Sync,
+        ColKey::GitMessage,
+        ColKey::GitAuthor,
+        ColKey::GitDate,
+        ColKey::GitHash,
+        ColKey::Modified,
+        ColKey::Created,
+        ColKey::Kind,
+        ColKey::Size,
+    ];
+
+    /// The name the order is saved under.
+    pub(crate) fn name(self) -> &'static str {
+        match self {
+            ColKey::Tags => "tags",
+            ColKey::Git => "git",
+            ColKey::Sync => "sync",
+            ColKey::GitMessage => "git_message",
+            ColKey::GitAuthor => "git_author",
+            ColKey::GitDate => "git_date",
+            ColKey::GitHash => "git_hash",
+            ColKey::Modified => "modified",
+            ColKey::Created => "created",
+            ColKey::Kind => "type",
+            ColKey::Size => "size",
+        }
+    }
+
+    fn of_name(name: &str) -> Option<ColKey> {
+        ColKey::DEFAULT.into_iter().find(|k| k.name() == name)
+    }
+
+    /// The commit column `i` (message, author, date, hash).
+    fn commit(i: usize) -> ColKey {
+        [ColKey::GitMessage, ColKey::GitAuthor, ColKey::GitDate, ColKey::GitHash][i.min(3)]
+    }
+}
+
+/// The order the columns stand in: the saved names first (unknown ones and repeats skipped), then every column they do not name, in
+/// its default place. Pure.
+pub(crate) fn col_order(saved: &[String]) -> Vec<ColKey> {
+    let mut out: Vec<ColKey> = Vec::with_capacity(ColKey::DEFAULT.len());
+    for k in saved.iter().filter_map(|n| ColKey::of_name(n)) {
+        if !out.contains(&k) {
+            out.push(k);
+        }
+    }
+    for k in ColKey::DEFAULT {
+        if !out.contains(&k) {
+            out.push(k);
+        }
+    }
+    out
+}
+
+/// The order after the column `from` was dropped on the column `to`: it takes `to`'s place, and `to` and those between move one
+/// place towards where `from` was (as Explorer moves a header). Pure.
+pub(crate) fn col_moved(order: &[ColKey], from: ColKey, to: ColKey) -> Vec<ColKey> {
+    let mut v = order.to_vec();
+    let (Some(a), Some(b)) = (v.iter().position(|k| *k == from), v.iter().position(|k| *k == to)) else { return v };
+    let k = v.remove(a);
+    v.insert(b, k);
+    v
+}
+
+/// Cells (or header cells) in the order of `order`; a column without a cell here (switched off, or not shown here) is skipped.
+fn in_col_order(order: &[ColKey], mut cells: Vec<(ColKey, AnyElement)>) -> Vec<AnyElement> {
+    let mut out = Vec::with_capacity(cells.len());
+    for k in order {
+        if let Some(i) = cells.iter().position(|(c, _)| c == k) {
+            out.push(cells.swap_remove(i).1);
+        }
+    }
+    out
+}
+
+#[cfg(test)]
+mod col_order_tests {
+    use super::{ColKey, col_moved, col_order};
+
+    #[test]
+    fn the_saved_order_comes_first_and_the_rest_keep_their_places() {
+        assert_eq!(col_order(&[]), ColKey::DEFAULT.to_vec());
+        let saved: Vec<String> = ["size", "type", "nonsense", "size"].iter().map(|s| s.to_string()).collect();
+        let o = col_order(&saved);
+        assert_eq!(&o[..2], &[ColKey::Size, ColKey::Kind]);
+        assert_eq!(o.len(), ColKey::DEFAULT.len(), "every column once");
+        assert_eq!(o[2], ColKey::Tags, "then the default order");
+    }
+
+    #[test]
+    fn a_dropped_header_takes_the_place_of_the_one_it_was_dropped_on() {
+        let o = [ColKey::Modified, ColKey::Created, ColKey::Kind, ColKey::Size];
+        assert_eq!(col_moved(&o, ColKey::Size, ColKey::Modified), vec![ColKey::Size, ColKey::Modified, ColKey::Created, ColKey::Kind]);
+        assert_eq!(col_moved(&o, ColKey::Modified, ColKey::Size), vec![ColKey::Created, ColKey::Kind, ColKey::Size, ColKey::Modified]);
+        assert_eq!(col_moved(&o, ColKey::Kind, ColKey::Kind), o.to_vec(), "on itself: nothing");
+    }
+}
 /// The Details list's sideways scrollbar thumb in the hand.
 #[derive(Clone)]
 struct SidewaysDrag;
@@ -258,6 +381,25 @@ impl DirSize {
     fn bytes(s: rf_win::foldersize::FolderSize, on_disk: bool) -> u64 {
         if on_disk { s.allocated.unwrap_or(s.bytes) } else { s.bytes }
     }
+}
+
+/// How many items PageUp / PageDown move: Shift+PageUp / Shift+PageDown extend the selection by the same page, so that the two
+/// agree on what a page is.
+const PAGE_STEP: isize = 20;
+
+/// The visible indices an extending move selects, anchor to the item it stopped on (either way round).
+fn extend_range(anchor: usize, to: usize) -> std::ops::RangeInclusive<usize> {
+    if anchor <= to { anchor..=to } else { to..=anchor }
+}
+
+/// Selects `visible[from..=to]` (either way round) in place of everything else, and gives back the index the keyboard is left on.
+fn select_between(selected: &mut HashSet<u32>, visible: &[u32], from: usize, to: usize) -> usize {
+    selected.clear();
+    let last = visible.len().saturating_sub(1);
+    for vi in extend_range(from, to).take_while(|&vi| vi < visible.len()) {
+        selected.insert(visible[vi]);
+    }
+    to.min(last)
 }
 
 pub struct FolderView {
@@ -377,6 +519,15 @@ pub struct FolderView {
     /// Per-ancestor-column scroll handles, and which (dir, highlighted child) we already scrolled to.
     col_scrolls: std::collections::HashMap<PathBuf, UniformListScrollHandle>,
     col_scrolled: HashSet<(PathBuf, String)>,
+    /// Where the list stood in the folders left lately (a Discord report, 2026-11-28: "When you navigate back up from a subfolder ...
+    /// the window does not return to the folder; instead, it jumps to the bottom or to the top"). Back and Up give it back to the
+    /// folder they return to, so the list is where it was, with the folder one came out of selected in it.
+    scroll_memory: Vec<(PathBuf, Pixels)>,
+    /// The item `reselect` names is brought to the middle of the list (Back or Up to a folder whose place is not remembered), not
+    /// only just into view: at the very edge it looked like a jump to the top or the bottom.
+    center_reselect: bool,
+    /// The scroll offset the folder being returned to stood at (`return_to_place`), applied where `reselect` is.
+    remembered_offset: Option<Pixels>,
     _git_task: Option<Task<()>>,
     /// When git status was last asked for, and a later ask waiting (changes coming in fast).
     git_last: Option<Instant>,
@@ -526,6 +677,9 @@ impl FolderView {
             col_key: None,
             col_scrolls: Default::default(),
             col_scrolled: HashSet::new(),
+            scroll_memory: Vec::new(),
+            center_reselect: false,
+            remembered_offset: None,
             _git_task: None,
             git_last: None,
             git_soon: None,
@@ -589,6 +743,7 @@ impl FolderView {
     // ---------- navigation ----------
 
     pub fn navigate(&mut self, to: Location, cx: &mut Context<Self>) {
+        self.remember_scroll();
         if to == Location::RecycleBin {
             self.recycle = None; // fresh listing each visit
         }
@@ -598,12 +753,57 @@ impl FolderView {
     }
 
     pub fn back(&mut self, cx: &mut Context<Self>) {
+        let from = self.location().clone();
+        self.remember_scroll();
         if self.history.back().is_some() {
+            self.select_where_i_came_from(&from, cx);
+            let to = self.location().clone();
+            self.return_to_place(&to);
             self.load(cx);
         }
     }
 
+    /// Keeps where the list stands in the folder it shows now, for a Back or an Up that returns to it (`scroll_memory`).
+    fn remember_scroll(&mut self) {
+        const KEPT: usize = 64;
+        let Some(path) = self.location().path().map(|p| p.to_path_buf()) else { return };
+        let y = self.scroll.0.borrow().base_handle.offset().y;
+        self.scroll_memory.retain(|(p, _)| *p != path);
+        self.scroll_memory.push((path, y));
+        if self.scroll_memory.len() > KEPT {
+            self.scroll_memory.remove(0);
+        }
+    }
+
+    /// The folder being returned to (Back, Up) gets its remembered place, and the folder one came out of is brought to the middle
+    /// when there is none. Only with a folder to select there (`reselect`), which is where the place is applied.
+    fn return_to_place(&mut self, to: &Location) {
+        // (the columns layout keeps each column's own place: `col_scrolls`)
+        if self.reselect.is_none() || self.view_mode == ViewMode::Columns {
+            return;
+        }
+        let remembered = to.path().and_then(|p| self.scroll_memory.iter().rev().find(|(q, _)| q == p)).map(|(_, y)| *y);
+        // the remembered offset is applied where `reselect` is applied (`apply_reselect`)
+        self.remembered_offset = remembered;
+        self.center_reselect = remembered.is_none();
+    }
+
+    /// After going back: the folder one came out of is selected in the folder it is in and scrolled into view, as it is after
+    /// going up, and under the same setting ("Select the previous folder when going up").
+    fn select_where_i_came_from(&mut self, from: &Location, cx: &mut Context<Self>) {
+        if cx.global::<crate::settings::Settings>().select_previous_on_up {
+            if let (Some(from), Some(to)) = (from.path(), self.location().path()) {
+                if from.parent() == Some(to) {
+                    if let Some(name) = from.file_name() {
+                        self.reselect = Some(name.to_string_lossy().into_owned());
+                    }
+                }
+            }
+        }
+    }
+
     pub fn forward(&mut self, cx: &mut Context<Self>) {
+        self.remember_scroll();
         if self.history.forward().is_some() {
             self.load(cx);
         }
@@ -611,8 +811,15 @@ impl FolderView {
 
     /// Jumps `n` steps through history (from the back/forward button menus).
     pub fn jump(&mut self, back: bool, n: usize, cx: &mut Context<Self>) {
+        let from = self.location().clone();
+        self.remember_scroll();
         let moved = if back { self.history.back_n(n) } else { self.history.forward_n(n) };
         if moved {
+            if back {
+                self.select_where_i_came_from(&from, cx);
+                let to = self.location().clone();
+                self.return_to_place(&to);
+            }
             self.load(cx);
         }
     }
@@ -624,6 +831,7 @@ impl FolderView {
             if cx.global::<crate::settings::Settings>().select_previous_on_up {
                 self.reselect = cur.path().and_then(|p| p.file_name()).map(|n| n.to_string_lossy().into_owned());
             }
+            self.return_to_place(&parent);
             self.navigate(parent, cx);
         }
     }
@@ -1141,10 +1349,17 @@ impl FolderView {
             cx.notify();
             return;
         }
-        let Some(path) = self.location().path().map(|p| p.to_path_buf()) else {
-            self.loading = false;
-            cx.notify();
-            return;
+        // (a search with no folder, started on Home, has no path but is searched all the same: issue 377)
+        let path = match self.location() {
+            Location::Search { root, .. } => root.clone(),
+            l => match l.path() {
+                Some(p) => p.to_path_buf(),
+                None => {
+                    self.loading = false;
+                    cx.notify();
+                    return;
+                }
+            },
         };
         if !soft {
             self.loading = true;
@@ -1229,6 +1444,22 @@ impl FolderView {
                     let mut seen: Option<std::collections::HashSet<String>> = None;
                     let mut found = 0usize;
                     let t_index = std::time::Instant::now();
+                    // No folder (a search started on Home, issue 377): every drive our name index covers, and only that (there is no
+                    // folder to ask Windows' search about or to walk).
+                    if root.as_os_str().is_empty() {
+                        let mut paths = Vec::new();
+                        for (drive, state, _, _) in rf_win::indexer::status() {
+                            if state == rf_win::indexer::State::Ready
+                                && let Some(found) = rf_win::indexer::search(&query, &drive, include_hidden, 50_000usize.saturating_sub(paths.len()))
+                            {
+                                paths.extend(found);
+                            }
+                        }
+                        let n = send_index_hits(&paths, &tx, &cancel);
+                        log::info!("search: \"{query}\" on every indexed drive: {n} hits in {:?}", t_index.elapsed());
+                        let _ = tx.unbounded_send(Msg::Done(Ok(n)));
+                        return;
+                    }
                     if let Some(paths) = rf_win::indexer::search(&query, &root, include_hidden, 50_000) {
                         let looked_up = t_index.elapsed();
                         found = send_index_hits(&paths, &tx, &cancel);
@@ -1420,6 +1651,7 @@ impl FolderView {
                 Msg::Done(r) => {
                     done = true;
                     self.loading = false;
+                    self.measure_all_for_size_sort(cx);
                     self.search_step = None;
                     self.apply_adaptive();
                     self.load_ms = Some(self.load_started.elapsed().as_millis());
@@ -1483,13 +1715,25 @@ impl FolderView {
         if let Some(name) = self.reselect.take() {
             if let Some(vi) = self.visible.iter().position(|&i| &*self.entries[i as usize].name == name) {
                 self.select_only(vi);
-                self.scroll.scroll_to_item(self.list_row(vi), ScrollStrategy::Nearest);
+                // Back / Up: the list goes back to where it stood in the folder, else the item is brought to the middle
+                if let Some(y) = self.remembered_offset.take() {
+                    let base = self.scroll.0.borrow().base_handle.clone();
+                    let mut o = base.offset();
+                    o.y = y;
+                    base.set_offset(o);
+                }
+                let strategy = if std::mem::take(&mut self.center_reselect) { ScrollStrategy::Center } else { ScrollStrategy::Nearest };
+                self.scroll.scroll_to_item(self.list_row(vi), strategy);
                 if std::mem::take(&mut self.rename_after_load) {
                     self.pending_rename = true;
                 }
             } else if self.rename_after_load {
-                // not there yet (watcher lag) — keep waiting for the next refresh
+                // not there yet (watcher lag) - keep waiting for the next refresh
                 self.reselect = Some(name);
+            } else {
+                // (the folder one came out of is gone: nothing to bring to the middle, now or at a later selection)
+                self.center_reselect = false;
+                self.remembered_offset = None;
             }
         }
         let _ = cx;
@@ -1876,6 +2120,7 @@ impl FolderView {
 
     pub fn set_sort_spec(&mut self, spec: SortSpec, cx: &mut Context<Self>) {
         self.sort = spec;
+        self.measure_all_for_size_sort(cx);
         self.rebuild_visible();
         self.remember_layout(cx);
         cx.notify();
@@ -1883,12 +2128,35 @@ impl FolderView {
 
     pub fn set_sort(&mut self, key: SortKey, cx: &mut Context<Self>) {
         self.sort = self.sort.toggled(key);
+        self.measure_all_for_size_sort(cx);
         self.rebuild_visible();
         self.remember_layout(cx);
         cx.notify();
     }
 
     // ---------- selection ----------
+
+    /// Tab / Shift+Tab while an item is being renamed: the name is applied and the next (previous) item's name is edited, as in
+    /// Explorer (issue 395). Not past the last or the first item, and not on while a question or a notice about the name is
+    /// showing. False when nothing is being renamed.
+    pub(crate) fn rename_step(&mut self, forward: bool, window: &mut Window, cx: &mut Context<Self>) -> bool {
+        let Some((ei, _)) = self.renaming.as_ref() else { return false };
+        let ei = *ei;
+        let Some(vi) = self.visible.iter().position(|&i| i == ei) else { return false };
+        let next = if forward { Some(vi + 1).filter(|&n| n < self.visible.len()) } else { vi.checked_sub(1) };
+        let next_ei = next.map(|n| self.visible[n]);
+        let quiet = self.commit_rename_quietly(window, cx);
+        let Some(next_ei) = next_ei.filter(|_| quiet) else { return true };
+        // (the item just renamed is not selected again when the watcher brings its new name: the box has moved on)
+        self.clear_reselect();
+        if let Some(nvi) = self.visible.iter().position(|&i| i == next_ei) {
+            self.select_only(nvi);
+            let row = if self.view_mode == ViewMode::Grid { nvi / self.grid_cols.max(1) } else { self.list_row(nvi) };
+            self.scroll.scroll_to_item(row, ScrollStrategy::Nearest);
+            self.begin_rename(window, cx);
+        }
+        true
+    }
 
     fn select_only(&mut self, vi: usize) {
         self.selected.clear();
@@ -1900,12 +2168,13 @@ impl FolderView {
     }
 
     fn select_range(&mut self, from: usize, to: usize) {
-        self.selected.clear();
-        let (a, b) = if from <= to { (from, to) } else { (to, from) };
-        for vi in a..=b.min(self.visible.len().saturating_sub(1)) {
-            self.selected.insert(self.visible[vi]);
-        }
-        self.cursor = Some(to);
+        self.cursor = Some(select_between(&mut self.selected, &self.visible, from, to));
+    }
+
+    /// Where an extending move starts from (`Home`, `End`, or a Shift step): the item the keyboard is on, else the last one the
+    /// anchor held (the selection was cleared with Escape), else the first item for a move down or the last for a move up.
+    fn extend_anchor(&self, delta: isize, last: usize) -> usize {
+        self.anchor.or(self.cursor).unwrap_or(if delta >= 0 { 0 } else { last })
     }
 
     fn move_cursor(&mut self, delta: isize, extend: bool, cx: &mut Context<Self>) {
@@ -1924,7 +2193,7 @@ impl FolderView {
             Some(c) => (c as isize + delta).clamp(0, last),
         } as usize;
         if extend {
-            let anchor = self.anchor.unwrap_or(next);
+            let anchor = self.extend_anchor(delta, last as usize);
             self.anchor = Some(anchor);
             self.select_range(anchor, next);
         } else {
@@ -2623,6 +2892,21 @@ impl FolderView {
         DirSize::Partial(0)
     }
 
+    /// Sorted by Size with folder sizes on: every folder of the listing is measured, not only those on the screen, so the biggest
+    /// one comes to the top without scrolling down to it first (issue 283: "Largest folder is somewhere on the list, but not on top").
+    fn measure_all_for_size_sort(&mut self, cx: &mut Context<Self>) {
+        if self.sort.key != SortKey::Size || !cx.global::<crate::settings::Settings>().calculate_folder_sizes {
+            return;
+        }
+        if self.location().path().is_some_and(crate::archive_view::is_browsable_path) {
+            return;
+        }
+        let dirs: Vec<PathBuf> = (0..self.entries.len()).filter(|&i| self.entries[i].is_dir()).filter_map(|i| self.path_of(i as u32)).collect();
+        for d in dirs {
+            self.folder_size(d, cx);
+        }
+    }
+
     fn start_size_batch(&mut self, cx: &mut Context<Self>) {
         let dirs = std::mem::take(&mut self.size_queue);
         if dirs.is_empty() {
@@ -2800,6 +3084,12 @@ impl FolderView {
 
     fn on_row_right_down(&mut self, vi: usize, window: &mut Window, cx: &mut Context<Self>) {
         cx.stop_propagation();
+        // The row being renamed: a right click is the name box's own (its Cut, Copy, Paste menu). The row took it, gave the list
+        // the keyboard and so ended the rename (Discord: "right-click inside the text field to paste ... causes rf to exit the
+        // renaming mode").
+        if self.renaming.as_ref().is_some_and(|(ei, _)| self.visible.get(vi) == Some(ei)) {
+            return;
+        }
         window.focus(&self.focus, cx);
         if let Some(&ei) = self.visible.get(vi) {
             if !self.selected.contains(&ei) {
@@ -2863,7 +3153,10 @@ impl FolderView {
         }
         let Some(path) = self.path_of(ei) else { return };
         let e = &self.entries[ei as usize];
+        // (in an Open dialog an archive is a file to hand to the program, as in Explorer's: issue 283, a zip picked to upload
+        // somewhere opened as a folder instead)
         let browse = !e.is_dir()
+            && !self.picking
             && cx.global::<crate::settings::Settings>().browse_archives
             && crate::archive_view::is_browsable(&path);
         if e.is_dir() || browse {
@@ -3147,26 +3440,68 @@ impl FolderView {
         let name_w = self.name_now(cx);
         let h_off = self.h_off;
         // the columns after Name: clipped to what the pane shows and scrolled sideways together, Name standing still
-        let mut side = h_flex().h_full().items_center().flex_shrink_0().relative().left(px(-h_off));
-        side = side
-            .children(show_tags.then(|| plain("h-tags", t!("Dosya etiketi"), w[4]).child(handle(4, cx))))
-            .children(show_git.then(|| plain("h-git", t!("Git durumu"), w[5]).child(handle(5, cx))))
-            .children(show_sync.then(|| plain("h-sync", t!("Eşitleme durumu"), w[6]).child(handle(6, cx))))
-            .children(vis.commit[0].then(|| plain("h-gmsg", t!("Son commit mesajı"), w[7]).child(handle(7, cx))))
-            .children(vis.commit[1].then(|| plain("h-gauth", t!("Commit yazarı"), w[8]).child(handle(8, cx))))
-            .children(vis.commit[2].then(|| plain("h-gdate", t!("Commit tarihi"), w[9]).child(handle(9, cx))))
-            .children(vis.commit[3].then(|| plain("h-ghash", t!("Commit hash"), w[10]).child(handle(10, cx))))
-            .children(vis.modified.then(|| {
-                col("h-mod", t!("Değiştirme tarihi"), SortKey::Modified, Some(px(w[0])), false, cx).relative().child(handle(0, cx))
-            }))
-            .children(vis.created.then(|| {
-                col("h-created", t!("Oluşturma tarihi"), SortKey::Created, Some(px(w[1])), false, cx).relative().child(handle(1, cx))
-            }))
-            .children(vis.kind.then(|| {
+        let side = {
+            // in the order the user dragged them to; a header is picked up and dropped on another one to take its place
+            let mut cells: Vec<(ColKey, Stateful<Div>)> = Vec::new();
+            if show_tags {
+                cells.push((ColKey::Tags, plain("h-tags", t!("Dosya etiketi"), w[4]).child(handle(4, cx))));
+            }
+            if show_git {
+                cells.push((ColKey::Git, plain("h-git", t!("Git durumu"), w[5]).child(handle(5, cx))));
+            }
+            if show_sync {
+                cells.push((ColKey::Sync, plain("h-sync", t!("Eşitleme durumu"), w[6]).child(handle(6, cx))));
+            }
+            for (i, (id, label)) in [
+                ("h-gmsg", t!("Son commit mesajı")),
+                ("h-gauth", t!("Commit yazarı")),
+                ("h-gdate", t!("Commit tarihi")),
+                ("h-ghash", t!("Commit hash")),
+            ]
+            .into_iter()
+            .enumerate()
+            {
+                if vis.commit[i] {
+                    cells.push((ColKey::commit(i), plain(id, label, w[7 + i]).child(handle(7 + i, cx))));
+                }
+            }
+            if vis.modified {
+                cells.push((
+                    ColKey::Modified,
+                    col("h-mod", t!("Değiştirme tarihi"), SortKey::Modified, Some(px(w[0])), false, cx).relative().child(handle(0, cx)),
+                ));
+            }
+            if vis.created {
+                cells.push((
+                    ColKey::Created,
+                    col("h-created", t!("Oluşturma tarihi"), SortKey::Created, Some(px(w[1])), false, cx).relative().child(handle(1, cx)),
+                ));
+            }
+            if vis.kind {
                 let c = col("h-type", if search { t!("Konum") } else { t!("Tür") }, SortKey::Type, Some(self.type_col_w(cx)), false, cx).relative();
-                if search { c } else { c.child(handle(2, cx)) }
-            }))
-            .children(vis.size.then(|| col("h-size", t!("Boyut"), SortKey::Size, Some(px(w[3])), true, cx).relative().child(handle(3, cx))));
+                cells.push((ColKey::Kind, if search { c } else { c.child(handle(2, cx)) }));
+            }
+            if vis.size {
+                cells.push((
+                    ColKey::Size,
+                    col("h-size", t!("Boyut"), SortKey::Size, Some(px(w[3])), true, cx).relative().child(handle(3, cx)),
+                ));
+            }
+            let accent = p.accent;
+            let cells: Vec<(ColKey, AnyElement)> = cells
+                .into_iter()
+                .map(|(key, cell)| {
+                    let cell = cell
+                        .on_drag(ColumnMove(key), |_, _, _, cx| cx.new(|_| ColumnGhost))
+                        .drag_over::<ColumnMove>(move |s, _, _, _| s.border_l_2().border_color(accent))
+                        .on_drop(cx.listener(move |this, m: &ColumnMove, _, cx| this.move_column(m.0, key, cx)));
+                    (key, cell.into_any_element())
+                })
+                .collect();
+            let mut side = h_flex().h_full().items_center().flex_shrink_0().relative().left(px(-h_off));
+            side = side.children(in_col_order(&col_order(&cx.global::<crate::settings::Settings>().columns.order), cells));
+            side
+        };
         h_flex()
             .h(px(30.))
             .px(px(10.))
@@ -3186,6 +3521,16 @@ impl FolderView {
             }))
             .child(col("h-name", t!("Ad"), SortKey::Name, Some(px(name_w)), false, cx))
             .child(div().h_full().flex().items_center().flex_shrink(1.).min_w_0().overflow_hidden().child(side))
+    }
+
+    /// A header dropped on another: the dragged column takes that one's place, and the order is kept in Settings.
+    fn move_column(&mut self, from: ColKey, to: ColKey, cx: &mut Context<Self>) {
+        if from == to {
+            return;
+        }
+        let order = col_moved(&col_order(&cx.global::<crate::settings::Settings>().columns.order), from, to);
+        crate::settings::update(cx, |s| s.columns.order = order.iter().map(|k| k.name().to_string()).collect());
+        cx.notify();
     }
 
     /// Writes dragged column widths to Settings once the drag pauses (a save per move would
@@ -3321,7 +3666,7 @@ impl FolderView {
                 .flatten()
                 .filter(|_| self.parent_of(ei) == self.location().path())
                 .and_then(|m| m.get(&*e.name));
-            let commit_cells: Vec<AnyElement> = (0..4)
+            let commit_cells: Vec<(ColKey, AnyElement)> = (0..4)
                 .filter(|&i| vis.commit[i])
                 .map(|i| {
                     let text: String = match (i, commit) {
@@ -3331,7 +3676,7 @@ impl FolderView {
                         (2, Some(c)) => format::datetime(c.time_ms),
                         (_, Some(c)) => c.sha.clone(),
                     };
-                    div()
+                    let cell = div()
                         .w(px(cw[7 + i]))
                         .flex_shrink_0()
                         .px_2()
@@ -3340,7 +3685,8 @@ impl FolderView {
                         .overflow_hidden()
                         .text_ellipsis()
                         .child(text)
-                        .into_any_element()
+                        .into_any_element();
+                    (ColKey::commit(i), cell)
                 })
                 .collect();
             let tag_cell = col_tags.then(|| {
@@ -3543,87 +3889,90 @@ impl FolderView {
                         .flex_shrink(1.)
                         .min_w_0()
                         .overflow_hidden()
-                        .child(
-                            h_flex()
-                                .h_full()
-                                .items_center()
-                                .flex_shrink_0()
-                                .relative()
-                                .left(px(-h_off))
-                                .children(tag_cell)
-                                .children(git_cell)
-                                .children(sync_cell)
-                                .children(commit_cells)
-                                .children(show_date.then(|| {
-                                    div()
-                                        .w(px(cw[0]))
-                                        .flex_shrink_0()
-                                        .px_2()
-                                        .text_color(p.text_secondary)
-                                        .whitespace_nowrap()
-                                        .overflow_hidden()
-                                        .text_ellipsis()
-                                        .child(format::datetime(e.modified_ms))
-                                }))
-                                .children(show_created.then(|| {
-                                    div()
-                                        .w(px(cw[1]))
-                                        .flex_shrink_0()
-                                        .px_2()
-                                        .text_color(p.text_secondary)
-                                        .whitespace_nowrap()
-                                        .overflow_hidden()
-                                        .text_ellipsis()
-                                        .child(format::datetime(e.created_ms))
-                                }))
-                                .when(show_type, |row| {
-                                    row.child(
+                        .child({
+                            // in the order of the headers (dragged by the user)
+                            let mut cells: Vec<(ColKey, AnyElement)> = Vec::new();
+                            cells.extend(tag_cell.map(|c| (ColKey::Tags, c.into_any_element())));
+                            cells.extend(git_cell.map(|c| (ColKey::Git, c.into_any_element())));
+                            cells.extend(sync_cell.map(|c| (ColKey::Sync, c.into_any_element())));
+                            cells.extend(commit_cells);
+                            cells.extend(show_date.then(|| {
+                                let cell = div()
+                                    .w(px(cw[0]))
+                                    .flex_shrink_0()
+                                    .px_2()
+                                    .text_color(p.text_secondary)
+                                    .whitespace_nowrap()
+                                    .overflow_hidden()
+                                    .text_ellipsis()
+                                    .child(format::datetime(e.modified_ms))
+                                    .into_any_element();
+                                (ColKey::Modified, cell)
+                            }));
+                            cells.extend(show_created.then(|| {
+                                let cell = div()
+                                    .w(px(cw[1]))
+                                    .flex_shrink_0()
+                                    .px_2()
+                                    .text_color(p.text_secondary)
+                                    .whitespace_nowrap()
+                                    .overflow_hidden()
+                                    .text_ellipsis()
+                                    .child(format::datetime(e.created_ms))
+                                    .into_any_element();
+                                (ColKey::Created, cell)
+                            }));
+                            if show_type {
+                                let cell = div()
+                                    .w(type_w)
+                                    .flex_shrink_0()
+                                    .px_2()
+                                    .text_color(p.text_secondary)
+                                    .whitespace_nowrap()
+                                    .overflow_hidden()
+                                    .text_ellipsis()
+                                    .child(if search_mode {
+                                        self.parent_of(ei).map(|d| d.to_string_lossy().into_owned()).unwrap_or_default()
+                                    } else {
+                                        icons::type_label(e)
+                                    })
+                                    .into_any_element();
+                                cells.push((ColKey::Kind, cell));
+                            }
+                            if show_size {
+                                let cell = div().w(px(cw[3])).flex_shrink_0().px_2().flex().justify_end().whitespace_nowrap().overflow_hidden();
+                                let cell = match calc_link {
+                                    // "Boyutu hesapla": measures just this folder (doesn't select the row)
+                                    Some(dir) => cell.child(
                                         div()
-                                            .w(type_w)
-                                            .flex_shrink_0()
-                                            .px_2()
-                                            .text_color(p.text_secondary)
-                                            .whitespace_nowrap()
+                                            .id(("calc-size", vi))
+                                            .text_xs()
+                                            .text_color(p.text_tertiary)
+                                            .cursor_pointer()
+                                            .hover(|s| s.text_color(p.accent).underline())
                                             .overflow_hidden()
                                             .text_ellipsis()
-                                            .child(if search_mode {
-                                                self.parent_of(ei).map(|d| d.to_string_lossy().into_owned()).unwrap_or_default()
-                                            } else {
-                                                icons::type_label(e)
-                                            }),
-                                    )
-                                })
-                                .when(show_size, |row| {
-                                    let cell = div().w(px(cw[3])).flex_shrink_0().px_2().flex().justify_end().whitespace_nowrap().overflow_hidden();
-                                    let cell = match calc_link {
-                                        // "Boyutu hesapla": measures just this folder (doesn't select the row)
-                                        Some(dir) => cell.child(
-                                            div()
-                                                .id(("calc-size", vi))
-                                                .text_xs()
-                                                .text_color(p.text_tertiary)
-                                                .cursor_pointer()
-                                                .hover(|s| s.text_color(p.accent).underline())
-                                                .overflow_hidden()
-                                                .text_ellipsis()
-                                                .child(t!("Boyutu hesapla"))
-                                                .on_mouse_down(
-                                                    MouseButton::Left,
-                                                    cx.listener(move |this, _: &MouseDownEvent, _, cx| {
-                                                        cx.stop_propagation();
-                                                        this.folder_size(dir.clone(), cx);
-                                                        cx.notify();
-                                                    }),
-                                                ),
-                                        ),
-                                        None => {
-                                            let text = if !e.is_dir() { format::size(e.size) } else { dir_size.clone().unwrap_or_default() };
-                                            cell.text_color(p.text_secondary).child(text)
-                                        }
-                                    };
-                                    row.child(cell)
-                                }),
-                        ),
+                                            .child(t!("Boyutu hesapla"))
+                                            .on_mouse_down(
+                                                MouseButton::Left,
+                                                cx.listener(move |this, _: &MouseDownEvent, _, cx| {
+                                                    cx.stop_propagation();
+                                                    this.folder_size(dir.clone(), cx);
+                                                    cx.notify();
+                                                }),
+                                            ),
+                                    ),
+                                    None => {
+                                        let text = if !e.is_dir() { format::size(e.size) } else { dir_size.clone().unwrap_or_default() };
+                                        cell.text_color(p.text_secondary).child(text)
+                                    }
+                                };
+                                cells.push((ColKey::Size, cell.into_any_element()));
+                            }
+                            let mut row = h_flex().h_full().items_center().flex_shrink_0().relative().left(px(-h_off));
+                            row = row.children(in_col_order(&col_order(&cx.global::<crate::settings::Settings>().columns.order), cells));
+                            row
+                        }),
                 )
                 // Settings → "Select files and folders on hover"
                 .when(hover_select, |row| {
@@ -4441,10 +4790,14 @@ impl Render for FolderView {
                 }
                 ViewMode::Details => {}
             }))
-            .on_action(cx.listener(|this, _: &PageDown, _, cx| this.move_cursor(20, false, cx)))
-            .on_action(cx.listener(|this, _: &PageUp, _, cx| this.move_cursor(-20, false, cx)))
+            .on_action(cx.listener(|this, _: &PageDown, _, cx| this.move_cursor(PAGE_STEP, false, cx)))
+            .on_action(cx.listener(|this, _: &PageUp, _, cx| this.move_cursor(-PAGE_STEP, false, cx)))
+            .on_action(cx.listener(|this, _: &ExtendPageDown, _, cx| this.move_cursor(PAGE_STEP, true, cx)))
+            .on_action(cx.listener(|this, _: &ExtendPageUp, _, cx| this.move_cursor(-PAGE_STEP, true, cx)))
             .on_action(cx.listener(|this, _: &SelectFirst, _, cx| this.move_cursor(isize::MIN / 2, false, cx)))
             .on_action(cx.listener(|this, _: &SelectLast, _, cx| this.move_cursor(isize::MAX / 2, false, cx)))
+            .on_action(cx.listener(|this, _: &ExtendFirst, _, cx| this.move_cursor(isize::MIN / 2, true, cx)))
+            .on_action(cx.listener(|this, _: &ExtendLast, _, cx| this.move_cursor(isize::MAX / 2, true, cx)))
             .on_action(cx.listener(|this, _: &SelectAll, _, cx| {
                 this.selected = this.visible.iter().copied().collect();
                 cx.notify();
@@ -4525,6 +4878,14 @@ impl Render for FolderView {
                 let bg = this.selected.is_empty();
                 this.show_context_menu(bg, window, cx)
             }))
+            .capture_key_down(cx.listener(|this, ev: &KeyDownEvent, window, cx| {
+                // Tab in the rename box goes on to the next item's name (the input would only move the focus on)
+                let k = &ev.keystroke;
+                if k.key == "tab" && !k.modifiers.control && !k.modifiers.alt && !k.modifiers.platform && this.renaming.is_some() {
+                    cx.stop_propagation();
+                    this.rename_step(k.modifiers.shift, window, cx);
+                }
+            }))
             .on_key_down(cx.listener(|this, ev: &KeyDownEvent, _, cx| this.on_typeahead(ev, cx)))
             .on_key_up(cx.listener(|this, ev: &KeyUpEvent, _, cx| this.on_key_up(ev, cx)))
             .on_mouse_down(
@@ -4595,4 +4956,50 @@ fn send_index_hits(paths: &[PathBuf], tx: &mpsc::UnboundedSender<Msg>, cancel: &
         let _ = tx.unbounded_send(Msg::Hits(es, ps));
     }
     sent
+}
+
+#[cfg(test)]
+mod extend_selection_tests {
+    use std::collections::HashSet;
+
+    use super::{PAGE_STEP, extend_range, select_between};
+
+    fn selected(from: usize, to: usize, n: u32) -> (Vec<u32>, usize) {
+        let visible: Vec<u32> = (0..n).collect();
+        let mut sel = HashSet::new();
+        let cursor = select_between(&mut sel, &visible, from, to);
+        let mut out: Vec<u32> = sel.into_iter().collect();
+        out.sort_unstable();
+        (out, cursor)
+    }
+
+    #[test]
+    fn shift_home_and_shift_end_take_the_anchor_to_the_start_or_the_end() {
+        assert_eq!(selected(5, 0, 20), ((0..=5).collect(), 0));
+        assert_eq!(selected(5, 19, 20), ((5..20).collect(), 19));
+        assert_eq!(selected(0, 19, 20), ((0..20).collect(), 19));
+    }
+
+    #[test]
+    fn an_extending_move_with_nothing_selected_takes_the_whole_list_or_only_the_end_it_reaches() {
+        assert_eq!(selected(0, 0, 20), ((0..=0).collect(), 0));
+        assert_eq!(selected(19, 19, 20), ((19..=19).collect(), 19));
+        assert_eq!(selected(0, 0, 1), ((0..=0).collect(), 0));
+        assert_eq!(selected(0, 0, 0), (vec![], 0));
+    }
+
+    #[test]
+    fn a_range_given_either_way_round_is_the_same_selection() {
+        assert_eq!(extend_range(2, 6), extend_range(6, 2));
+        assert_eq!(extend_range(2, 6).collect::<Vec<_>>(), vec![2, 3, 4, 5, 6]);
+        assert_eq!(extend_range(3, 3).collect::<Vec<_>>(), vec![3]);
+    }
+
+    #[test]
+    fn shift_page_down_and_shift_page_up_take_a_page_of_items() {
+        assert_eq!(PAGE_STEP, 20);
+        assert_eq!(selected(5, 5 + PAGE_STEP as usize, 100), ((5..=25).collect(), 25));
+        assert_eq!(selected(50, 50 - PAGE_STEP as usize, 100), ((30..=50).collect(), 30));
+        assert_eq!(selected(95, 99, 100), ((95..100).collect(), 99));
+    }
 }

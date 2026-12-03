@@ -979,5 +979,17 @@
   "9f5921ef": "More",
   "4362d909": "Searching the index…",
   "9ae8e281": "Asking Windows Search…",
-  "d9440a71": "Scanning the disk…"
+  "d9440a71": "Scanning the disk…",
+  "abbae389": "{n} min ago",
+  "a5e76f2f": "{n} h ago",
+  "4f52ae9d": "{n} d ago",
+ "96c3efbc": "Programs using it",
+ "1e4e844c": "No program is using it",
+ "13d0dbab": "No program has these items open right now.",
+ "f40b1002": "Programs using these items",
+ "bf0c07d8": "Windows could not tell this right now.",
+ "f8634147": "Add to the Drives section",
+ "36613af3": "Remove from the Drives section",
+ "bd3c41cf": "Open Settings and the Recycle Bin in a new tab",
+ "32e6819a": "The open folder stays where it is. From Home or from one of the two pages they open in the same tab."
 }

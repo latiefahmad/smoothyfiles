@@ -979,5 +979,17 @@
   "9f5921ef": "More",
   "4362d909": "Searching the index…",
   "9ae8e281": "Asking Windows Search…",
-  "d9440a71": "Scanning the disk…"
+  "d9440a71": "Scanning the disk…",
+  "abbae389": "{n} min temu",
+  "a5e76f2f": "{n} godz. temu",
+  "4f52ae9d": "{n} dni temu",
+ "96c3efbc": "Programy korzystające z tego",
+ "1e4e844c": "Żaden program z tego nie korzysta",
+ "13d0dbab": "Żaden program nie ma teraz otwartych tych elementów.",
+ "f40b1002": "Programy korzystające z tych elementów",
+ "bf0c07d8": "System Windows nie może teraz tego ustalić.",
+ "f8634147": "Dodaj do sekcji Dyski",
+ "36613af3": "Usuń z sekcji Dyski",
+ "bd3c41cf": "Otwieraj Ustawienia i Kosz na nowej karcie",
+ "32e6819a": "Otwarty folder zostaje na miejscu. Ze strony głównej lub z jednej z tych dwóch stron otwierają się na tej samej karcie."
 }

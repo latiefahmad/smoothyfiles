@@ -979,5 +979,17 @@
   "9f5921ef": "More",
   "4362d909": "Searching the index…",
   "9ae8e281": "Asking Windows Search…",
-  "d9440a71": "Scanning the disk…"
+  "d9440a71": "Scanning the disk…",
+  "abbae389": "vor {n} Min.",
+  "a5e76f2f": "vor {n} Std.",
+  "4f52ae9d": "vor {n} Tagen",
+ "96c3efbc": "Programme, die es verwenden",
+ "1e4e844c": "Kein Programm verwendet es",
+ "13d0dbab": "Im Moment haben keine Programme diese Elemente geöffnet.",
+ "f40b1002": "Programme, die diese Elemente verwenden",
+ "bf0c07d8": "Windows kann dies im Moment nicht ermitteln.",
+ "f8634147": "Zum Bereich Laufwerke hinzufügen",
+ "36613af3": "Aus dem Bereich Laufwerke entfernen",
+ "bd3c41cf": "Einstellungen und Papierkorb in einem neuen Tab öffnen",
+ "32e6819a": "Der geöffnete Ordner bleibt, wo er ist. Von der Startseite oder einer der beiden Seiten aus öffnen sie sich im selben Tab."
 }

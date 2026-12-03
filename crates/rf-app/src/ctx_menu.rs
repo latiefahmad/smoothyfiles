@@ -90,9 +90,19 @@ impl FolderView {
         let Some(dir) = self.current_dir() else { return };
         let items = if background { Vec::new() } else { self.selection_paths() };
         let background = background || items.is_empty();
+        let more_key = more_kind(background, &items);
         let me = cx.entity().downgrade();
         let menu = if background { self.background_menu(&me, &dir, cx) } else { self.items_menu(&me, &dir, &items, cx) };
-        let menu_view = fluent_menu::show(menu, window.mouse_position(), window, cx);
+        // "Show more options": held back where it came back empty the last time for the same kind of item, so that it does not show
+        // for a moment and go (issue 368); it is added when something comes after all. (Not with the shell's items in the menu
+        // itself: there is no row to hold back.) It is taken out before the menu's window is made: taken out after, the window
+        // opened with its height and then shrank.
+        let inline_more = !cx.global::<crate::settings::Settings>().menu.shell_submenu;
+        let menu_view = if !inline_more && more_was_empty(&more_key) {
+            fluent_menu::show_holding(menu, window.mouse_position(), "more", window, cx)
+        } else {
+            fluent_menu::show(menu, window.mouse_position(), window, cx)
+        };
 
         // Shell items in the background: QueryContextMenu can take a second with slow extensions.
         let target = if background { ShellTarget::Background(dir.clone()) } else { ShellTarget::Items(items.clone()) };
@@ -111,7 +121,10 @@ impl FolderView {
                         (Pending::Failed, Pending::Failed, Pending::Failed)
                     }
                 };
-                let inline = !cx.global::<crate::settings::Settings>().menu.shell_submenu;
+                if let Pending::Ready(v) = &more {
+                    remember_more(more_key.clone(), v.is_empty());
+                }
+                let inline = inline_more;
                 if let Some(m) = menu_weak.upgrade() {
                     m.update(cx, |m, cx| {
                         m.set_pending("more", more, cx);
@@ -207,6 +220,11 @@ impl FolderView {
             let link_items = items.to_vec();
             v.push(Item::action(t!("Kısayol oluştur"), icon(L::Link), move |_, _| create_shortcuts(link_items.clone())));
         }
+        // which programs hold these open (the reason a delete or a move says another program uses a file)
+        if !items.is_empty() && items.iter().all(|p| crate::archive_view::split(p).is_none() && !rf_win::ftp::is_ftp(p)) {
+            let held = items.to_vec();
+            v.push(Item::action(t!("Kullanan programlar"), icon(L::Lock), act(me, move |v, w, cx| v.show_lockers(held.clone(), w, cx))));
+        }
         if !self.is_search() {
             let sel = items.to_vec();
             v.push(Item::action(t!("Seçimle klasör oluştur"), icon(L::FolderInput), act(me, move |v, _, cx| v.folder_with_selection(sel.clone(), cx))));
@@ -220,6 +238,13 @@ impl FolderView {
         if single_dir && mp.pin {
             let d = target_dir.clone();
             v.push(Item::action(t!("Kenar çubuğuna sabitle"), icon(L::Pin), act(me, move |v, _, cx| v.pin(d.clone(), cx))));
+        }
+        // a folder of the user's own in the sidebar's Drives section (issue 408)
+        if single_dir && crate::archive_view::split(&target_dir).is_none() && target_dir.parent().is_some() {
+            let d = target_dir.clone();
+            let listed = cx.global::<crate::settings::Settings>().drive_places.contains(&d);
+            let label = if listed { t!("Sürücüler bölümünden kaldır") } else { t!("Sürücüler bölümüne ekle") };
+            v.push(Item::action(label, icon(L::HardDrive), move |_, cx| crate::places::toggle_drive_place(d.clone(), cx)));
         }
         if single_dir && crate::archive_view::split(&target_dir).is_none() {
             let d = target_dir.clone();
@@ -780,6 +805,31 @@ fn open_terminal(d: PathBuf) {
     });
 }
 
+/// The kind of thing a menu is for, as far as "Show more options" goes: the folder's background, or an item by its extension (the
+/// shell's commands for an item depend on its type; a folder and a file without one are one kind here, as the disk is not asked on
+/// the interface's thread). Pure.
+fn more_kind(background: bool, items: &[PathBuf]) -> String {
+    if background {
+        return "<background>".into();
+    }
+    match items {
+        [one] => one.extension().map(|e| e.to_string_lossy().to_lowercase()).unwrap_or_else(|| "<none>".into()),
+        _ => "<several>".into(),
+    }
+}
+
+static MORE_EMPTY: std::sync::LazyLock<std::sync::Mutex<std::collections::HashMap<String, bool>>> =
+    std::sync::LazyLock::new(|| std::sync::Mutex::new(std::collections::HashMap::new()));
+
+/// Whether "Show more options" came back empty the last time for this kind of item.
+fn more_was_empty(kind: &str) -> bool {
+    MORE_EMPTY.lock().unwrap_or_else(|e| e.into_inner()).get(kind).copied().unwrap_or(false)
+}
+
+fn remember_more(kind: String, empty: bool) {
+    MORE_EMPTY.lock().unwrap_or_else(|e| e.into_inner()).insert(kind, empty);
+}
+
 /// Notepad for one file, off the UI thread (it starts in a moment; nothing waits on it).
 fn edit_with_notepad(f: PathBuf) {
     std::thread::spawn(move || {
@@ -794,6 +844,7 @@ fn edit_with_notepad(f: PathBuf) {
 fn create_shortcuts(items: Vec<PathBuf>) {
     std::thread::spawn(move || {
         rf_win::shell::ensure_com();
+        let mut made = Vec::new();
         for target in items {
             let (Some(parent), Some(name)) = (target.parent(), target.file_name()) else { continue };
             let base = format!("{} - {}", name.to_string_lossy(), t!("Kısayol"));
@@ -803,9 +854,14 @@ fn create_shortcuts(items: Vec<PathBuf>) {
                 link = parent.join(format!("{base} ({n}).lnk"));
                 n += 1;
             }
-            if let Err(e) = rf_win::shortcut::create(&link, &target) {
-                log::warn!("shortcut: {e:#}");
+            match rf_win::shortcut::create(&link, &target) {
+                Ok(()) => made.push(link),
+                Err(e) => log::warn!("shortcut: {e:#}"),
             }
+        }
+        // (Ctrl+Z takes them away, and does not undo the operation before them: see `paste_shortcuts`)
+        if !made.is_empty() {
+            crate::undo::push(crate::undo::UndoOp::CreatedAll { paths: made });
         }
     });
 }

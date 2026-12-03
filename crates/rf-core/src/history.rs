@@ -77,7 +77,8 @@ impl Location {
     pub fn path(&self) -> Option<&Path> {
         match self {
             Location::Path(p) => Some(p),
-            Location::Search { root, .. } => Some(root),
+            // (a search with no folder, started on Home, has no folder for commands: issue 377)
+            Location::Search { root, .. } if !root.as_os_str().is_empty() => Some(root),
             _ => None,
         }
     }
@@ -286,6 +287,14 @@ mod tests {
         // Control Panel etc. stay with Explorer
         assert_eq!(Location::from_shell_name("::{26EE0668-A00A-44D7-9371-BEB064C98683}"), None);
         assert_eq!(Location::from_shell_name(r"C:\Windows"), None);
+    }
+
+    #[test]
+    fn a_search_from_home_has_no_folder() {
+        let from_home = Location::Search { root: PathBuf::new(), query: "x".into() };
+        assert_eq!(from_home.path(), None);
+        let in_folder = Location::Search { root: PathBuf::from(r"C:\Users"), query: "x".into() };
+        assert_eq!(in_folder.path(), Some(Path::new(r"C:\Users")));
     }
 
     #[test]

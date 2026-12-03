@@ -979,5 +979,17 @@
   "9f5921ef": "More",
   "4362d909": "Searching the index…",
   "9ae8e281": "Asking Windows Search…",
-  "d9440a71": "Scanning the disk…"
+  "d9440a71": "Scanning the disk…",
+  "abbae389": "{n} min ang nakalipas",
+  "a5e76f2f": "{n} h ang nakalipas",
+  "4f52ae9d": "{n} araw ang nakalipas",
+ "96c3efbc": "Mga program na gumagamit nito",
+ "1e4e844c": "Walang program na gumagamit nito",
+ "13d0dbab": "Walang program na kasalukuyang nakabukas ang mga item na ito.",
+ "f40b1002": "Mga program na gumagamit ng mga item na ito",
+ "bf0c07d8": "Hindi matukoy ng Windows ito sa ngayon.",
+ "f8634147": "Idagdag sa seksyong Mga Drive",
+ "36613af3": "Alisin sa seksyong Mga Drive",
+ "bd3c41cf": "Buksan ang Settings at Recycle Bin sa bagong tab",
+ "32e6819a": "Mananatili ang bukas na folder. Mula sa Home o sa isa sa dalawang pahina, bubukas sila sa parehong tab."
 }

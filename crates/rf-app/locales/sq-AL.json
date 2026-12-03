@@ -979,5 +979,17 @@
   "9f5921ef": "More",
   "4362d909": "Searching the index…",
   "9ae8e281": "Asking Windows Search…",
-  "d9440a71": "Scanning the disk…"
+  "d9440a71": "Scanning the disk…",
+  "abbae389": "{n} min m├½ par├½",
+  "a5e76f2f": "{n} o m├½ par├½",
+  "4f52ae9d": "{n} dit├½ m├½ par├½",
+ "96c3efbc": "Programet që e përdorin",
+ "1e4e844c": "Asnjë program nuk e përdor",
+ "13d0dbab": "Asnjë program nuk ka hapur këto elemente tani.",
+ "f40b1002": "Programet që përdorin këto elemente",
+ "bf0c07d8": "Windows nuk mund ta përcaktojë këtë tani.",
+ "f8634147": "Shto në seksionin Disqet",
+ "36613af3": "Hiq nga seksioni Disqet",
+ "bd3c41cf": "Hap Cilësimet dhe Koshin e riciklimit në skedë të re",
+ "32e6819a": "Dosja e hapur mbetet aty ku është. Nga Kreu ose nga një nga dy faqet hapen në të njëjtën skedë."
 }

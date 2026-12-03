@@ -8,7 +8,7 @@ use std::fs::File;
 use std::path::{Path, PathBuf};
 use std::rc::Rc;
 
-use gpui_kit::component::{Icon, h_flex};
+use gpui_kit::component::{Icon, h_flex, v_flex};
 use gpui_kit::component::input::{Input, InputEvent, InputState};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
@@ -31,6 +31,10 @@ pub struct PickSession {
     pub filter_ix: Cell<u32>,
     /// The selection the name box was last filled from.
     last_selection: RefCell<Vec<PathBuf>>,
+    /// The user has picked something in the list (a click in it, the arrow keys there). Until then a Save dialog's name box keeps
+    /// the name the app gave: a file the list selected by itself took its place, and a browser's next download was saved over the
+    /// file before it.
+    pub touched: Cell<bool>,
     _sub: RefCell<Option<Subscription>>,
 }
 
@@ -142,13 +146,18 @@ fn open_window(pipe: File, req: Request, cx: &mut App) {
         let pipe = pipe.borrow_mut().take();
         cx.new(|cx| {
             let mut ws = Workspace::new(Some(start), None, window, cx);
-            let name = cx.new(|cx| InputState::new(window, cx).default_value(req.file_name.clone()));
+            let name = cx.new(|cx| {
+                // (the box's own words, shown while it is empty: the strip has no label beside it any more)
+                let hint = if req.mode == Mode::Folder { t!("Klasör:") } else { t!("Dosya adı:") }.trim_end_matches(':').to_string();
+                InputState::new(window, cx).placeholder(hint).default_value(req.file_name.clone())
+            });
             let session = Rc::new(PickSession {
                 filter_ix: Cell::new(req.filter_index.max(1)),
                 req,
                 pipe: RefCell::new(pipe),
                 name: name.clone(),
                 last_selection: RefCell::new(Vec::new()),
+                touched: Cell::new(false),
                 _sub: RefCell::new(None),
             });
             let sub = cx.subscribe_in(&name, window, |ws: &mut Workspace, _, ev: &InputEvent, window, cx| {
@@ -259,11 +268,35 @@ fn resolve(dir: Option<&Path>, name: &str) -> Option<PathBuf> {
     dir.map(|d| d.join(name))
 }
 
+/// The extension a typed name without one gets when saving: the chosen file type's (issue 424: "JPEG" chosen and "photo" typed
+/// came back as photo.png, the app's default), else the app's default, else none ("All files").
+pub(crate) fn save_ext(spec: &str, default_ext: &str) -> Option<String> {
+    first_ext(spec).or_else(|| (!default_ext.is_empty()).then(|| default_ext.to_string()))
+}
+
+/// The name box's text after the file type changed from `old` to `new`, as Windows' own dialog does it: a name ending in one of the
+/// old type's extensions gets the new type's first one ("photo.png" → "photo.jpg"). `None`: the text stays (no extension, one of
+/// another type, or a type with no extension of its own such as "All files").
+pub(crate) fn renamed_for_type(name: &str, old: &str, new: &str) -> Option<String> {
+    let to = first_ext(new)?;
+    let (stem, ext) = name.rsplit_once('.')?;
+    if stem.is_empty() || ext.eq_ignore_ascii_case(&to) {
+        return None;
+    }
+    let of_old = old.split(';').map(str::trim).filter_map(|p| p.strip_prefix("*.")).any(|e| e.eq_ignore_ascii_case(ext));
+    of_old.then(|| format!("{stem}.{to}"))
+}
+
 /// Keeps the name box in step with the selection (files when opening or saving, a folder when
 /// picking one).
 fn sync_name(ws: &Workspace, s: &PickSession, window: &mut Window, cx: &mut App) {
     let sel = selection(ws, cx);
     let wanted: Vec<PathBuf> = sel.iter().filter(|(_, dir)| *dir == (s.req.mode == Mode::Folder)).map(|(p, _)| p.clone()).collect();
+    if s.req.mode == Mode::Save && !s.touched.get() {
+        // (taken as seen: only a selection the user makes from now on fills the box)
+        *s.last_selection.borrow_mut() = wanted;
+        return;
+    }
     if wanted.is_empty() || *s.last_selection.borrow() == wanted {
         return;
     }
@@ -367,7 +400,7 @@ pub(crate) fn accept(ws: &mut Workspace, window: &mut Window, cx: &mut Context<W
                 return navigate(ws, target, window, cx);
             }
             if target.extension().is_none() {
-                let ext = if s.req.default_ext.is_empty() { first_ext(&s.patterns()) } else { Some(s.req.default_ext.clone()) };
+                let ext = save_ext(&s.patterns(), &s.req.default_ext);
                 if let Some(ext) = ext {
                     target.set_extension(ext);
                 }
@@ -407,10 +440,6 @@ fn tell(msg: &str, window: &mut Window, cx: &mut App) {
 /// The strip at the bottom of the window.
 pub(crate) fn footer(ws: &mut Workspace, s: &Rc<PickSession>, p: &Palette, window: &mut Window, cx: &mut Context<Workspace>) -> AnyElement {
     sync_name(ws, s, window, cx);
-    let label = match s.req.mode {
-        Mode::Folder => t!("Klasör:"),
-        _ => t!("Dosya adı:"),
-    };
     // file type: a select box, like the ones in Settings
     let filter = (!s.req.filters.is_empty() && s.req.mode != Mode::Folder).then(|| {
         let current: SharedString =
@@ -451,56 +480,60 @@ pub(crate) fn footer(ws: &mut Workspace, s: &Rc<PickSession>, p: &Palette, windo
             .when(!primary, |d| d.border_1().border_color(p.border).bg(p.card_bg).hover(|d| d.bg(p.hover)))
             .child(label)
     };
-    // the name field carries its own label (as a prefix), so everything fits on one row:
-    // [ Dosya adı | name …………… ] [ file type ▾ ] [ Aç ] [ İptal ]
     use gpui_kit::assets::IconName as L;
     let icon = if s.req.mode == Mode::Folder { L::Folder } else { L::File };
-    let prefix = h_flex()
-        .gap_2()
-        .pl_1()
-        .pr_2()
-        .mr_1()
+    // Two rows, as Windows' own dialog has them: the name over the whole width, then the file type and the buttons.
+    let prefix = div().pl_1().pr_1().text_color(p.text_secondary).child(Icon::new(icon).size(px(15.)));
+    let name_row = h_flex()
+        .w_full()
+        .h(px(36.))
+        .px_2()
         .items_center()
-        .border_r_1()
-        .border_color(p.divider)
-        .text_sm()
-        .text_color(p.text_secondary)
-        .child(Icon::new(icon).size(px(15.)))
-        .child(div().whitespace_nowrap().child(label.trim_end_matches(':').to_string()));
-    h_flex()
+        .rounded(theme::RADIUS_SM)
+        .bg(p.hover)
+        .border_1()
+        .border_color(p.border)
+        .child(div().flex_1().min_w_0().child(Input::new(&s.name).appearance(false).prefix(prefix)));
+    let action_row = h_flex()
+        .w_full()
+        .gap_3()
+        .items_center()
+        .children(filter)
+        .child(div().flex_1())
+        .child(button("pick-ok", ok_label(&s.req), true).on_click(cx.listener(|ws, _, window, cx| accept(ws, window, cx))))
+        .child(button("pick-cancel", t!("İptal").into(), false).on_click(cx.listener(|ws, _, window, _| cancel(ws, window))));
+    v_flex()
         .w_full()
         .flex_shrink_0()
         .px_4()
         .py_3()
-        .gap_3()
-        .items_center()
+        .gap_2()
         .border_t_1()
         .border_color(p.divider)
-        .child(
-            // the same field look as the select box next to it
-            h_flex()
-                .flex_1()
-                .min_w(px(200.))
-                .h(px(36.))
-                .px_2()
-                .items_center()
-                .rounded(theme::RADIUS_SM)
-                .bg(p.hover)
-                .border_1()
-                .border_color(p.border)
-                .child(div().flex_1().min_w_0().child(Input::new(&s.name).appearance(false).prefix(prefix))),
-        )
-        .children(filter)
-        .child(button("pick-ok", ok_label(&s.req), true).on_click(cx.listener(|ws, _, window, cx| accept(ws, window, cx))))
-        .child(button("pick-cancel", t!("İptal").into(), false).on_click(cx.listener(|ws, _, window, _| cancel(ws, window))))
+        .child(name_row)
+        .child(action_row)
         .into_any_element()
 }
 
 #[cfg(test)]
 mod tests {
     // not `super::*`: gpui's `test` macro would shadow the built-in one
-    use super::{names_text, parse_names, resolve};
+    use super::{names_text, parse_names, renamed_for_type, resolve, save_ext};
     use std::path::{Path, PathBuf};
+
+    /// Issue 424: the chosen file type decides the extension, as in Windows' own dialog.
+    #[test]
+    fn the_chosen_file_type_gives_the_extension() {
+        assert_eq!(save_ext("*.jpg;*.jpeg", "png").as_deref(), Some("jpg"), "the chosen type over the app's default");
+        assert_eq!(save_ext("*.*", "png").as_deref(), Some("png"), "All files: the app's default");
+        assert_eq!(save_ext("*.*", ""), None);
+        assert_eq!(renamed_for_type("photo.png", "*.png", "*.jpg;*.jpeg").as_deref(), Some("photo.jpg"));
+        assert_eq!(renamed_for_type("photo.PNG", "*.png", "*.jpg").as_deref(), Some("photo.jpg"));
+        assert_eq!(renamed_for_type("photo", "*.png", "*.jpg"), None, "no extension: it is added when saving");
+        assert_eq!(renamed_for_type("notes.txt", "*.png", "*.jpg"), None, "an extension of another type stays");
+        assert_eq!(renamed_for_type("photo.png", "*.png", "*.*"), None, "All files has no extension of its own");
+        assert_eq!(renamed_for_type("my.photo.png", "*.png", "*.webp").as_deref(), Some("my.photo.webp"));
+    }
 
     #[test]
     fn names_round_trip() {

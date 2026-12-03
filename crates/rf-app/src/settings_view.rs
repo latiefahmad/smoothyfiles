@@ -171,18 +171,26 @@ fn expander(key: &'static str, p: &Palette, icon: L, title: &str, desc: Option<&
         .items_center()
         .justify_center()
         .rounded(theme::RADIUS_SM)
+        .child(Icon::new(if open { L::ChevronUp } else { L::ChevronDown }).size(px(14.)));
+    // The whole header opens and closes the card, as Windows 11's own Settings do (issue 392: only the small arrow did). A control
+    // in the header (a switch, a list) keeps its press to itself, or using it would also open or close the card.
+    let control = control.map(|c| div().on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation()).child(c));
+    let header_control = h_flex().gap_2().items_center().children(control).child(chevron).into_any_element();
+    let body = div()
+        .id(SharedString::from(format!("exp-head-{key}")))
+        .rounded(theme::RADIUS)
+        .cursor_pointer()
         .hover(|s| s.bg(p.pressed))
-        .child(Icon::new(if open { L::ChevronUp } else { L::ChevronDown }).size(px(14.)))
         .on_click(move |_, window, cx| {
             let u = ui(cx);
             if !u.open.remove(key) {
                 u.open.insert(key);
             }
             window.refresh();
-        });
-    let header_control = h_flex().gap_2().items_center().children(control).child(chevron).into_any_element();
+        })
+        .child(card_body(p, icon, title.to_string().into(), desc.map(|d| d.to_string().into()), Some(header_control)));
     shell(p)
-        .child(card_body(p, icon, title.to_string().into(), desc.map(|d| d.to_string().into()), Some(header_control)))
+        .child(body)
         .when(open, |d| {
             d.child(div().h(px(1.)).bg(p.divider)).child(v_flex().py_1().children(children()))
         })
@@ -452,6 +460,13 @@ fn general(p: &Palette, s: &Settings, cx: &mut App) -> Vec<AnyElement> {
         cx,
     ));
     v.push(card(p, L::SquarePlus, t!("Her zaman yeni açılan sekmeye geç"), None, sw("focus-tab", p, s.focus_new_tab, |s, v| s.focus_new_tab = v)));
+    v.push(card(
+        p,
+        L::Settings,
+        t!("Ayarlar ve Geri Dönüşüm Kutusu yeni sekmede açılsın"),
+        Some(t!("Açık klasör yerinde kalır. Giriş sayfasından ya da bu iki sayfadan birinden açılınca aynı sekmede açılırlar.")),
+        sw("pages-new-tab", p, s.pages_in_new_tab, |s, v| s.pages_in_new_tab = v),
+    ));
 
     v.push(section(p, t!("Çift bölme")));
     v.push(card(p, L::Columns2, t!("Yeni sekmeleri çift bölmeyle aç"), None, sw("dual-new", p, s.dual_pane_new_tabs, |s, v| s.dual_pane_new_tabs = v)));
@@ -1004,7 +1019,7 @@ fn files(p: &Palette, s: &Settings, cx: &mut App) -> Vec<AnyElement> {
                     .rounded(theme::RADIUS_SM)
                     .bg(hsla_alpha(0xFCE100, 0.12))
                     .child(Icon::new(L::CircleAlert).size(px(14.)).text_color(rgb(0xFCE100)))
-                    .child(div().text_xs().text_color(pp.text).child(t!("Büyük klasörlerde disk ve işlemci yükü artabilir; hesap arka planda yapılır, arayüz donmaz.")))
+                    .child(div().flex_1().min_w_0().whitespace_normal().text_xs().text_color(pp.text).child(t!("Büyük klasörlerde disk ve işlemci yükü artabilir; hesap arka planda yapılır, arayüz donmaz.")))
                     .into_any_element(),
             ]
         },
@@ -1747,6 +1762,7 @@ fn update_card(p: &Palette, s: &Settings) -> AnyElement {
         State::Idle => t!("Güncellemeler GitHub'dan gelir.").to_string(),
         State::Checking => t!("Denetleniyor…").to_string(),
         State::UpToDate => t!("smoothyfiles güncel.").to_string(),
+        State::Available(v) => format!("{} {v}", t!("Yeni sürüm var:")),
         State::Downloading(v, pct) => format!("{} {v} · %{pct}", t!("İndiriliyor:")),
         State::Ready(v) => format!("{} {v}. {}", t!("İndirildi:"), t!("Yeniden başlatınca uygulanır.")),
         State::Failed(e) => format!("{} {e}", t!("Denetlenemedi:")),
@@ -1756,6 +1772,11 @@ fn update_card(p: &Palette, s: &Settings) -> AnyElement {
         State::Ready(_) => button("upd-restart", p, t!("Yeniden başlat ve güncelle"), |_, _| {
             std::thread::spawn(crate::installer::restart_to_update);
         }),
+        // (found while "Download updates automatically" is off: downloaded only when asked)
+        State::Available(_) => button("upd-download", p, t!("İndir"), |window, cx| {
+            download_update_now(cx);
+            window.refresh();
+        }),
         State::Checking | State::Downloading(..) => div().into_any_element(),
         _ => button("upd-check", p, t!("Güncellemeleri denetle"), |window, cx| {
             check_updates_now(cx);
@@ -1764,7 +1785,7 @@ fn update_card(p: &Palette, s: &Settings) -> AnyElement {
     };
     let _ = s;
     let icon = match state {
-        State::Downloading(..) => L::Download,
+        State::Available(_) | State::Downloading(..) => L::Download,
         State::Ready(_) => L::CircleCheck,
         _ => L::RefreshCw,
     };
@@ -1822,10 +1843,23 @@ fn glow(c: Hsla, alpha: f32) -> Div {
     div().absolute().top_0().bottom_0().flex().child(half(0., alpha)).child(half(alpha, 0.))
 }
 
-/// "Check for updates": runs off the UI thread and redraws while it checks and downloads.
+/// "Check for updates": runs off the UI thread and redraws while it checks, and downloads what it finds only while "Download
+/// updates automatically" is on (off: the card offers a Download button, `installer::check`).
 pub(crate) fn check_updates_now(cx: &mut App) {
+    let download = cx.global::<Settings>().auto_update;
     cx.spawn(async move |cx| {
-        let run = cx.background_executor().spawn(async { crate::installer::check() });
+        let run = cx.background_executor().spawn(async move { crate::installer::check(download) });
+        crate::installer::redraw_while_busy(cx).await;
+        run.await;
+        cx.update(|cx| cx.refresh_windows());
+    })
+    .detach();
+}
+
+/// The card's Download button: the update the check found is downloaded now, off the UI thread.
+fn download_update_now(cx: &mut App) {
+    cx.spawn(async move |cx| {
+        let run = cx.background_executor().spawn(async { crate::installer::download_available() });
         crate::installer::redraw_while_busy(cx).await;
         run.await;
         cx.update(|cx| cx.refresh_windows());

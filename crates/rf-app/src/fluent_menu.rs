@@ -139,6 +139,8 @@ pub struct MenuView {
     /// Keyboard highlight: (level, index).
     hl: Option<(usize, usize)>,
     pending: std::collections::HashMap<&'static str, Pending>,
+    /// Rows held back until their lazy items arrive (`hold_back`): added at the end, after a line, only when something came.
+    held: std::collections::HashMap<&'static str, Item>,
     hover_gen: u64,
     focus: FocusHandle,
     /// Set when the levels live in their own Acrylic popup windows.
@@ -187,6 +189,16 @@ fn host(cx: &App) -> Option<HostState> {
 
 /// Opens `menu` at `pos` (window coordinates), replacing any open menu.
 pub fn show(menu: Menu, pos: Point<Pixels>, window: &mut Window, cx: &mut App) -> Entity<MenuView> {
+    show_ex(menu, pos, None, window, cx)
+}
+
+/// [`show`] with the lazy submenu `hold` held back from the start (see [`MenuView::hold_back`]): taken out before the menu's window
+/// is made, so the window does not open with the row's height and then shrink (issue 368).
+pub fn show_holding(menu: Menu, pos: Point<Pixels>, hold: &'static str, window: &mut Window, cx: &mut App) -> Entity<MenuView> {
+    show_ex(menu, pos, Some(hold), window, cx)
+}
+
+fn show_ex(menu: Menu, pos: Point<Pixels>, hold: Option<&'static str>, window: &mut Window, cx: &mut App) -> Entity<MenuView> {
     if host(cx).is_some() {
         close(window, cx);
     }
@@ -200,10 +212,14 @@ pub fn show(menu: Menu, pos: Point<Pixels>, window: &mut Window, cx: &mut App) -
         open: Vec::new(),
         hl: None,
         pending: Default::default(),
+        held: Default::default(),
         hover_gen: 0,
         focus: cx.focus_handle(),
         popup: None,
     });
+    if let Some(key) = hold {
+        view.update(cx, |m, _| m.hold_back(key));
+    }
 
     // Acrylic popups (Windows 11); RF_INWINDOW_MENU=1 or a failure falls back to drawing the
     // menu inside the window.
@@ -456,6 +472,21 @@ fn level_height(items: &[Item], quick: bool) -> f32 {
     PAD * 2. + if quick { QUICK_H } else { 0. } + items.iter().map(Item::height).sum::<f32>()
 }
 
+/// No leading, trailing or doubled separators.
+fn without_stray_separators(items: Vec<Item>) -> Vec<Item> {
+    let mut out: Vec<Item> = Vec::with_capacity(items.len());
+    for it in items {
+        if matches!(it, Item::Separator) && (out.is_empty() || matches!(out.last(), Some(Item::Separator))) {
+            continue;
+        }
+        out.push(it);
+    }
+    while matches!(out.last(), Some(Item::Separator)) {
+        out.pop();
+    }
+    out
+}
+
 impl MenuView {
     /// Replaces the top-level items (a drop-down whose content arrives late).
     pub fn set_root(&mut self, items: Vec<Item>, cx: &mut Context<Self>) {
@@ -464,6 +495,18 @@ impl MenuView {
         self.open.clear();
         self.hl = None;
         cx.notify();
+    }
+
+    /// Takes the lazy submenu `key` out of the menu for now: it is added at the end (after a line) when its items arrive and are not
+    /// empty, and never shown when they are (issue 368: "Show more options" showed for a moment and then went).
+    pub fn hold_back(&mut self, key: &'static str) {
+        let pos = self.root.iter().position(|it| matches!(it, Item::Sub { items: Sub::Pending { key: k, .. }, .. } if *k == key));
+        if let Some(ix) = pos {
+            let mut root: Vec<Item> = self.root.iter().cloned().collect();
+            let item = root.remove(ix);
+            self.root = Rc::new(without_stray_separators(root));
+            self.held.insert(key, item);
+        }
     }
 
     /// Replaces the lazy submenu `key` in the top level by its (loaded) items.
@@ -488,6 +531,17 @@ impl MenuView {
     }
 
     pub fn set_pending(&mut self, key: &'static str, p: Pending, cx: &mut Context<Self>) {
+        let empty = matches!(&p, Pending::Ready(v) if v.is_empty());
+        // a held-back row whose items came: it joins the menu at the end
+        if !empty && matches!(&p, Pending::Ready(_)) {
+            if let Some(item) = self.held.remove(key) {
+                let mut root: Vec<Item> = self.root.iter().cloned().collect();
+                root.push(Item::Separator);
+                root.push(item);
+                self.root = Rc::new(without_stray_separators(root));
+                self.root_gen += 1;
+            }
+        }
         self.pending.insert(key, p);
         cx.notify();
     }

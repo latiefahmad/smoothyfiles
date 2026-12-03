@@ -494,9 +494,13 @@ impl Workspace {
         subs.push(cx.subscribe_in(&search, window, |this, input, ev: &InputEvent, window, cx| {
             if let InputEvent::PressEnter { .. } = ev {
                 // Enter: search this folder and all subfolders.
+                // (a page that is no folder, Home: every indexed drive, the empty root; it searched nothing at all before, issue 377)
                 let q = input.read(cx).value().trim().to_string();
-                let root = this.active_tab().read(cx).location().path().map(Path::to_path_buf);
-                if let (false, Some(root)) = (q.is_empty(), root) {
+                let root = match this.active_tab().read(cx).location() {
+                    Location::Search { root, .. } => root.clone(),
+                    l => l.path().map(Path::to_path_buf).unwrap_or_default(),
+                };
+                if !q.is_empty() {
                     this.active_tab().clone().update(cx, |v, cx| v.navigate(Location::Search { root, query: q }, cx));
                     this.focus_active(window, cx);
                 }
@@ -686,10 +690,18 @@ impl Workspace {
     }
 
     /// Open/Save dialog: another file type chosen (1-based).
-    pub(crate) fn set_pick_filter(&mut self, ix: u32, _window: &mut Window, cx: &mut Context<Self>) {
+    pub(crate) fn set_pick_filter(&mut self, ix: u32, window: &mut Window, cx: &mut Context<Self>) {
         let Some(pk) = self.picker.clone() else { return };
+        let before = pk.patterns();
         pk.filter_ix.set(ix);
         let patterns = pk.patterns();
+        // Save: the name's extension follows the chosen type, as in Windows' own dialog (issue 424)
+        if pk.req.mode == smoothyfiles_dialog::proto::Mode::Save {
+            let typed = pk.name.read(cx).value().to_string();
+            if let Some(name) = crate::picker::renamed_for_type(&typed, &before, &patterns) {
+                pk.name.update(cx, |st, cx| st.set_value(name, window, cx));
+            }
+        }
         for t in &self.tabs {
             for v in std::iter::once(&t.left).chain(t.right.as_ref()) {
                 v.update(cx, |v, cx| v.set_picking(patterns.clone(), pk.folders_only(), cx));
@@ -1213,6 +1225,15 @@ impl Workspace {
     }
 
     fn navigate(&mut self, loc: Location, window: &mut Window, cx: &mut Context<Self>) {
+        // Settings and the Recycle Bin in a tab of their own when the setting says so, unless the tab in front shows nothing to keep:
+        // Home, or one of the two pages (issue 386: "prevent the user from losing their current position")
+        if matches!(&loc, Location::Settings | Location::RecycleBin)
+            && cx.global::<crate::settings::Settings>().pages_in_new_tab
+            && !matches!(self.active_tab().read(cx).location(), Location::Home | Location::Settings | Location::RecycleBin)
+        {
+            self.open_tab(loc, window, cx);
+            return;
+        }
         self.active_tab().clone().update(cx, |v, cx| v.navigate(loc, cx));
         self.search.update(cx, |s, cx| s.set_value("", window, cx));
         self.focus_active(window, cx);
@@ -1862,6 +1883,13 @@ impl Workspace {
             Item::Separator,
             Item::Sub { label: t!("Diğer seçenekleri göster").into(), icon: MenuIcon::Lucide(L::Ellipsis), items: Sub::Pending { key: "more", fallback: None } },
         ];
+        // a folder of the user's own in the Drives section (issue 408); a drive is there already
+        let mut items = items;
+        if path.parent().is_some() {
+            let listed = cx.global::<crate::settings::Settings>().drive_places.contains(&path);
+            let label = if listed { t!("Sürücüler bölümünden kaldır") } else { t!("Sürücüler bölümüne ekle") };
+            items.insert(items.len() - 2, Item::action(label, MenuIcon::Lucide(L::HardDrive), with(|_, p, _, cx| crate::places::toggle_drive_place(p, cx))));
+        }
         let menu = crate::fluent_menu::show(Menu { quick: Vec::new(), items }, window.mouse_position(), window, cx);
         let view = self.active_tab().downgrade();
         crate::ctx_menu::load_shell_more(menu.downgrade(), rf_win::ctxmenu::ShellTarget::One(path), view, cx);
@@ -2125,8 +2153,9 @@ impl Workspace {
             tab.update(cx, |v, cx| {
                 v.set_query(String::new(), cx);
                 // leave a recursive search result back to its folder
+                // (a search started on Home has no folder: back to Home)
                 if let Location::Search { root, .. } = v.location().clone() {
-                    v.navigate(Location::Path(root), cx);
+                    v.navigate(if root.as_os_str().is_empty() { Location::Home } else { Location::Path(root) }, cx);
                 }
             });
         }
@@ -2569,7 +2598,9 @@ impl Workspace {
         let hidden = cx.global::<crate::settings::Settings>().sidebar_hidden.clone();
         let shown = |k: &str| !hidden.iter().any(|h| h == k);
         let drives = if shown("drives") { drives } else { Vec::new() };
-        if !drives.is_empty() {
+        // the user's own places of the Drives section, after the drives (issue 408)
+        let drive_places: Vec<PathBuf> = if shown("drives") { cx.global::<crate::settings::Settings>().drive_places.clone() } else { Vec::new() };
+        if !drives.is_empty() || !drive_places.is_empty() {
             col = col.child(header(t!("Sürücüler")));
         }
         for (i, d) in drives.into_iter().enumerate() {
@@ -2597,6 +2628,12 @@ impl Workspace {
                 p,
                 cx,
             ));
+        }
+        for (i, path) in drive_places.into_iter().enumerate() {
+            let loc = Location::Path(path.clone());
+            let active = cur == loc;
+            let name = path.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_else(|| path.to_string_lossy().into_owned());
+            col = col.child(self.sidebar_item(("sb-drive-place", i).into(), L::Folder, p.text_secondary, name, loc, active, None, p, cx));
         }
         let cloud = self.places.read(cx).cloud.clone();
         if !cloud.is_empty() && shown("cloud") {
@@ -3274,6 +3311,10 @@ impl Render for Workspace {
                         .when(!side_by_side, |d| d.w_full())
                         .relative()
                         .capture_any_mouse_down(cx.listener(move |this, _: &MouseDownEvent, _, cx| {
+                            // (in the Open / Save dialog: a pick of the user's own from now on, see PickSession::touched)
+                            if let Some(s) = this.picker() {
+                                s.touched.set(true);
+                            }
                             this.set_active_pane(is_right, cx)
                         }))
                         .child(view)
@@ -3416,6 +3457,36 @@ impl Render for Workspace {
             .size_full()
             .bg(p.window_bg)
             .text_color(p.text)
+            // (in the Open / Save dialog: the list's arrow keys pick as a click does, and Escape closes the dialog as Windows' own does)
+            .capture_key_down(cx.listener(|this, ev: &KeyDownEvent, window, cx| {
+                let Some(s) = this.picker() else { return };
+                let k = &ev.keystroke;
+                let nav = matches!(k.key.as_str(), "up" | "down" | "left" | "right" | "home" | "end" | "pageup" | "pagedown");
+                let name_focused = s.name.read(cx).focus_handle(cx).is_focused(window);
+                if nav && !name_focused {
+                    s.touched.set(true);
+                }
+                if k.key == "escape" && !k.modifiers.modified() && name_focused {
+                    cx.stop_propagation();
+                    crate::picker::cancel(this, window);
+                }
+                // Windows' own Open / Save keys (issue 389): Alt+S saves, Alt+O opens (a folder dialog takes either), Alt+N goes
+                // to the name box; from the list or from the box
+                if k.modifiers.alt && !k.modifiers.control && !k.modifiers.shift {
+                    use smoothyfiles_dialog::proto::Mode;
+                    match (k.key.as_str(), s.req.mode) {
+                        ("s", Mode::Save | Mode::Folder) | ("o", Mode::Open | Mode::Folder) => {
+                            cx.stop_propagation();
+                            crate::picker::accept(this, window, cx);
+                        }
+                        ("n", _) => {
+                            cx.stop_propagation();
+                            s.name.update(cx, |st, cx| st.focus(window, cx));
+                        }
+                        _ => {}
+                    }
+                }
+            }))
             .on_action(cx.listener(|this, _: &GoBack, _, cx| this.with_tab(cx, |v, cx| v.back(cx))))
             // Windows' own dialogs (credentials, reconnect at sign-in) open on the shell STA
             // thread, as the other Windows dialogs do: a modal dialog must not own the UI

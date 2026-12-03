@@ -979,5 +979,17 @@
   "9f5921ef": "More",
   "4362d909": "Searching the index…",
   "9ae8e281": "Asking Windows Search…",
-  "d9440a71": "Scanning the disk…"
+  "d9440a71": "Scanning the disk…",
+  "abbae389": "pred {n} min",
+  "a5e76f2f": "pred {n} h",
+  "4f52ae9d": "pred {n} d┼êami",
+ "96c3efbc": "Programy, ktoré ho používajú",
+ "1e4e844c": "Žiadny program ho nepoužíva",
+ "13d0dbab": "Žiadny program momentálne nemá otvorené tieto položky.",
+ "f40b1002": "Programy, ktoré používajú tieto položky",
+ "bf0c07d8": "Windows momentálne nedokáže zistiť.",
+ "f8634147": "Pridať do sekcie Jednotky",
+ "36613af3": "Odstrániť zo sekcie Jednotky",
+ "bd3c41cf": "Otvárať Nastavenia a Kôš na novej karte",
+ "32e6819a": "Otvorený priečinok zostane na mieste. Z Domov alebo z jednej z týchto dvoch stránok sa otvoria na tej istej karte."
 }

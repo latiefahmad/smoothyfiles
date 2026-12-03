@@ -979,5 +979,17 @@
   "9f5921ef": "More",
   "4362d909": "Searching the index…",
   "9ae8e281": "Asking Windows Search…",
-  "d9440a71": "Scanning the disk…"
+  "d9440a71": "Scanning the disk…",
+  "abbae389": "{n} min atr├ís",
+  "a5e76f2f": "{n} h atr├ís",
+  "4f52ae9d": "{n} dias atr├ís",
+ "96c3efbc": "Programas que o estão usando",
+ "1e4e844c": "Nenhum programa está usando",
+ "13d0dbab": "Nenhum programa tem estes itens abertos agora.",
+ "f40b1002": "Programas que estão usando estes itens",
+ "bf0c07d8": "O Windows não conseguiu determinar isso agora.",
+ "f8634147": "Adicionar à seção Unidades",
+ "36613af3": "Remover da seção Unidades",
+ "bd3c41cf": "Abrir Configurações e a Lixeira em uma nova guia",
+ "32e6819a": "A pasta aberta fica onde está. A partir do Início ou de uma das duas páginas, elas abrem na mesma guia."
 }

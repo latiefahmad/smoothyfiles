@@ -55,6 +55,64 @@ pub fn set_english(on: bool) {
     ENGLISH.store(on, Ordering::Relaxed);
 }
 
+/// The words of the relative times ("5 minutes ago"), in the UI language.
+///
+/// This crate has no translation table of its own (the texts live in `rf-app`), so the app hands the words over instead of a
+/// flag: `set_english` alone made every language but Turkish say "3 h ago". The function is asked for a template ("{n} min ago",
+/// "vor {n} Min.", "3 分钟前") and puts the number in where `{n}` stands.
+pub type RelativeWords = fn(Relative) -> &'static str;
+
+static RELATIVE_WORDS: std::sync::OnceLock<RelativeWords> = std::sync::OnceLock::new();
+
+/// Gives the relative times their words. Set once (a second call changes nothing).
+pub fn set_relative_words(f: RelativeWords) {
+    let _ = RELATIVE_WORDS.set(f);
+}
+
+/// A span of the relative times: what a "… ago" text counts.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Relative {
+    /// "just now"
+    Now,
+    /// "5 minutes ago"
+    Minute,
+    /// "3 hours ago"
+    Hour,
+    /// "2 days ago"
+    Day,
+}
+
+/// The words for a language nothing was handed over for: English, or Turkish when `set_english` was not called.
+fn english_relative(kind: Relative) -> &'static str {
+    match kind {
+        Relative::Now => "just now",
+        Relative::Minute => "{n} min ago",
+        Relative::Hour => "{n} h ago",
+        Relative::Day => "{n} d ago",
+    }
+}
+
+/// Turkish, for the tests and the places that run before the app hands its words over.
+fn turkish_relative(kind: Relative) -> &'static str {
+    match kind {
+        Relative::Now => "az önce",
+        Relative::Minute => "{n} dakika önce",
+        Relative::Hour => "{n} saat önce",
+        Relative::Day => "{n} gün önce",
+    }
+}
+
+/// A relative time with its number: "5 min ago", "az önce". The words come from [`set_relative_words`]; without it, English or
+/// Turkish by `en` (the flag `set_english` sets).
+fn relative(kind: Relative, n: i64, en: bool) -> String {
+    let template = match RELATIVE_WORDS.get() {
+        Some(f) => f(kind),
+        None if en => english_relative(kind),
+        None => turkish_relative(kind),
+    };
+    template.replace("{n}", &n.to_string())
+}
+
 /// "0 bayt", "512 bayt", "1,2 KB", "34,5 MB", "1,02 GB" (Turkish decimal comma).
 pub fn size(bytes: u64) -> String {
     size_with(bytes, ENGLISH.load(Ordering::Relaxed), DECIMAL.load(Ordering::Relaxed))
@@ -110,16 +168,16 @@ fn datetime_with(ms: i64, style: DateStyle, now: i64, en: bool) -> String {
         DateStyle::System => system_format(&dt, false),
         DateStyle::Relative => {
             let secs = (now - ms) / 1000;
-            let (n, tr, enu) = match secs {
+            let (kind, n) = match secs {
                 s if s < 0 => return system_format(&dt, false),
-                s if s < 45 => return (if en { "just now" } else { "az önce" }).to_string(),
-                s if s < 3600 => (((s + 30) / 60).max(1), "dakika önce", "min ago"),
-                s if s < 86_400 => (s / 3600, "saat önce", "h ago"),
-                s if s < 7 * 86_400 => (s / 86_400, "gün önce", "d ago"),
+                s if s < 45 => return relative(Relative::Now, 0, en),
+                s if s < 3600 => (Relative::Minute, ((s + 30) / 60).max(1)),
+                s if s < 86_400 => (Relative::Hour, s / 3600),
+                s if s < 7 * 86_400 => (Relative::Day, s / 86_400),
                 // a week back and more: the user's short date and time
                 _ => return system_format(&dt, false),
             };
-            if en { format!("{n} {enu}") } else { format!("{n} {tr}") }
+            relative(kind, n, en)
         }
     }
 }

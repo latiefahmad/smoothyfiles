@@ -208,6 +208,32 @@ impl FolderView {
         });
     }
 
+    /// "Kullanan programlar": which programs hold the selected items open (Windows' Restart Manager, see `rf_win::lockers`), told in a
+    /// notice. The usual reason a delete or a move says another program uses a file; asked here, the program is named.
+    pub fn show_lockers(&mut self, paths: Vec<PathBuf>, window: &mut Window, cx: &mut Context<Self>) {
+        if paths.is_empty() {
+            return;
+        }
+        cx.spawn_in(window, async move |_, cx| {
+            let found = cx.background_spawn(async move { rf_win::lockers::who_holds(&paths) }).await;
+            let _ = cx.update(|window, cx| {
+                let (title, text) = match found {
+                    Ok(list) if list.is_empty() => (t!("Kullanan program yok"), t!("Bu öğeleri şu anda açık tutan bir program yok.").to_string()),
+                    Ok(list) => (
+                        t!("Bu öğeleri kullanan programlar"),
+                        list.iter().map(|l| if l.name.is_empty() { format!("PID {}", l.pid) } else { format!("{}  (PID {})", l.name, l.pid) }).collect::<Vec<_>>().join("\n"),
+                    ),
+                    Err(e) => {
+                        log::warn!("lockers: {e:#}");
+                        (t!("Kullanan programlar"), t!("Windows bunu şu anda söyleyemedi.").to_string())
+                    }
+                };
+                crate::prompt::notice(title, text, window, cx);
+            });
+        })
+        .detach();
+    }
+
     /// Ctrl+Shift+C: plain paths, one per line (Ctrl+Alt+C: with quotes, see `copy_path_with`).
     pub fn copy_path(&mut self, cx: &mut Context<Self>) {
         self.copy_path_with(false, cx)
@@ -302,6 +328,7 @@ impl FolderView {
         cx.spawn(async move |this, cx| {
             let Ok(Some((paths, _))) = rx.await else { return };
             let work = cx.background_spawn(async move {
+                let mut made = Vec::new();
                 for p in paths {
                     let stem = p.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_else(|| fallback.clone());
                     // never overwrite: "x.lnk", "x (2).lnk", …
@@ -311,9 +338,14 @@ impl FolderView {
                         link = dir.join(format!("{stem} ({n}).lnk"));
                         n += 1;
                     }
-                    if let Err(e) = rf_win::shortcut::create(&link, &p) {
-                        log::warn!("shortcut {link:?}: {e:#}");
+                    match rf_win::shortcut::create(&link, &p) {
+                        Ok(()) => made.push(link),
+                        Err(e) => log::warn!("shortcut {link:?}: {e:#}"),
                     }
+                }
+                // Ctrl+Z takes these shortcuts away. Without a record it undid the operation BEFORE them.
+                if !made.is_empty() {
+                    crate::undo::push(crate::undo::UndoOp::CreatedAll { paths: made });
                 }
             });
             work.await;
@@ -563,7 +595,13 @@ impl FolderView {
     }
 
     pub fn commit_rename(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let Some((ei, input)) = self.renaming.take() else { return };
+        self.commit_rename_quietly(window, cx);
+    }
+
+    /// [`commit_rename`](Self::commit_rename), saying whether the name went through without a question or a notice on the screen
+    /// (Tab goes on to the next item only then).
+    pub(crate) fn commit_rename_quietly(&mut self, window: &mut Window, cx: &mut Context<Self>) -> bool {
+        let Some((ei, input)) = self.renaming.take() else { return false };
         let typed = input.read(cx).value().trim().to_string();
         let new_name = match self.hidden_extension(ei, cx) {
             Some(ext) if !typed.is_empty() => format!("{typed}{ext}"),
@@ -586,7 +624,7 @@ impl FolderView {
             );
             window.focus(&self.focus, cx);
             cx.notify();
-            return;
+            return false;
         }
         // inside an archive: rewrite the archive with the new name
         if !new_name.is_empty() && new_name != old {
@@ -597,9 +635,10 @@ impl FolderView {
                 self.set_reselect(new_name);
                 window.focus(&self.focus, cx);
                 cx.notify();
-                return;
+                return true;
             }
         }
+        let mut quiet = true;
         if !new_name.is_empty() && new_name != old {
             if let Some(dir) = self.parent_of(ei).map(|d| d.to_path_buf()) {
                 let from = dir.join(&old);
@@ -630,6 +669,7 @@ impl FolderView {
                     );
                     r
                 });
+                quiet = confirm_rx.is_none();
                 let (f2, n2) = (from.clone(), new_name.clone());
                 let window_handle = window.window_handle();
                 cx.spawn(async move |this, cx| {
@@ -687,6 +727,7 @@ impl FolderView {
         }
         window.focus(&self.focus, cx);
         cx.notify();
+        quiet
     }
 
     /// The classic Explorer context menu (Shift+right-click) for the selection or background.

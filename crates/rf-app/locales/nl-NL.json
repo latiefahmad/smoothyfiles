@@ -979,5 +979,17 @@
   "9f5921ef": "More",
   "4362d909": "Searching the index…",
   "9ae8e281": "Asking Windows Search…",
-  "d9440a71": "Scanning the disk…"
+  "d9440a71": "Scanning the disk…",
+  "abbae389": "{n} min geleden",
+  "a5e76f2f": "{n} u geleden",
+  "4f52ae9d": "{n} dagen geleden",
+ "96c3efbc": "Programma's die het gebruiken",
+ "1e4e844c": "Geen enkel programma gebruikt het",
+ "13d0dbab": "Geen enkel programma heeft deze items nu geopend.",
+ "f40b1002": "Programma's die deze items gebruiken",
+ "bf0c07d8": "Windows kan dit op dit moment niet vaststellen.",
+ "f8634147": "Toevoegen aan de sectie Stations",
+ "36613af3": "Verwijderen uit de sectie Stations",
+ "bd3c41cf": "Instellingen en Prullenbak openen in een nieuw tabblad",
+ "32e6819a": "De geopende map blijft waar hij is. Vanaf Start of een van de twee pagina's openen ze in hetzelfde tabblad."
 }

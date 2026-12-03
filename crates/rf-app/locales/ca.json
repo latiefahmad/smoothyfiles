@@ -979,5 +979,17 @@
   "9f5921ef": "More",
   "4362d909": "Searching the index…",
   "9ae8e281": "Asking Windows Search…",
-  "d9440a71": "Scanning the disk…"
+  "d9440a71": "Scanning the disk…",
+  "abbae389": "fa {n} min",
+  "a5e76f2f": "fa {n} h",
+  "4f52ae9d": "fa {n} dies",
+ "96c3efbc": "Programes que l'utilitzen",
+ "1e4e844c": "Cap programa no l'utilitza",
+ "13d0dbab": "Cap programa no té aquests elements oberts ara mateix.",
+ "f40b1002": "Programes que utilitzen aquests elements",
+ "bf0c07d8": "Windows no ho pot determinar ara mateix.",
+ "f8634147": "Afegeix a la secció Unitats",
+ "36613af3": "Elimina de la secció Unitats",
+ "bd3c41cf": "Obre la Configuració i la Paperera en una pestanya nova",
+ "32e6819a": "La carpeta oberta es queda on és. Des de l'Inici o des d'una de les dues pàgines s'obren a la mateixa pestanya."
 }

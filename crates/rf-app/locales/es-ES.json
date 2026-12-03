@@ -979,5 +979,17 @@
   "9f5921ef": "More",
   "4362d909": "Searching the index…",
   "9ae8e281": "Asking Windows Search…",
-  "d9440a71": "Scanning the disk…"
+  "d9440a71": "Scanning the disk…",
+  "abbae389": "hace {n} min",
+  "a5e76f2f": "hace {n} h",
+  "4f52ae9d": "hace {n} d├¡as",
+ "96c3efbc": "Programas que lo usan",
+ "1e4e844c": "Ningún programa lo está usando",
+ "13d0dbab": "Ningún programa tiene abiertos estos elementos en este momento.",
+ "f40b1002": "Programas que usan estos elementos",
+ "bf0c07d8": "Windows no puede determinarlo en este momento.",
+ "f8634147": "Añadir a la sección Unidades",
+ "36613af3": "Quitar de la sección Unidades",
+ "bd3c41cf": "Abrir Configuración y la Papelera de reciclaje en una pestaña nueva",
+ "32e6819a": "La carpeta abierta se queda donde está. Desde Inicio o desde una de las dos páginas se abren en la misma pestaña."
 }

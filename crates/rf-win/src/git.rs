@@ -33,19 +33,6 @@ impl FileState {
             FileState::Ignored => 1,
         }
     }
-
-    /// Short Turkish label for tooltips / a state column.
-    pub fn label(self) -> &'static str {
-        match self {
-            FileState::Modified => "Değiştirildi",
-            FileState::Added => "Eklendi",
-            FileState::Deleted => "Silindi",
-            FileState::Renamed => "Yeniden adlandırıldı",
-            FileState::Untracked => "İzlenmiyor",
-            FileState::Ignored => "Yoksayıldı",
-            FileState::Conflicted => "Çakışma",
-        }
-    }
 }
 
 #[derive(Debug, Clone, Default)]

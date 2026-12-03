@@ -208,6 +208,8 @@ pub struct ColumnPrefs {
     pub git_date: bool,
     pub git_hash: bool,
     pub git_widths: [u16; 4],
+    /// The order the columns after Name stand in, by name ("size", "type" ...): dragged in the header. Empty = the default order.
+    pub order: Vec<String>,
 }
 
 impl Default for ColumnPrefs {
@@ -227,6 +229,7 @@ impl Default for ColumnPrefs {
             git_date: false,
             git_hash: false,
             git_widths: [240, 130, 140, 90],
+            order: Vec::new(),
         }
     }
 }
@@ -267,6 +270,10 @@ pub struct Settings {
     pub sidebar_width: f32,
     /// Sidebar sections the user turned off ("drives", "cloud", "libraries", "network", "tags").
     pub sidebar_hidden: Vec<String>,
+    /// Folders of the user's own listed in the sidebar's Drives section after the drives (issue 408: a folder a phone is synced to,
+    /// a share used every day).
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub drive_places: Vec<std::path::PathBuf>,
     pub preview_width: f32,
     pub renderer: RendererPref,
     pub restore_session: bool,
@@ -312,6 +319,8 @@ pub struct Settings {
     pub startup_pages: Vec<String>,
     /// Switch to tabs opened with Ctrl+click / middle click / "Open in new tab".
     pub focus_new_tab: bool,
+    /// Settings and the Recycle Bin open in a tab of their own instead of the tab in front, so its folder is not left (issue 386). Off.
+    pub pages_in_new_tab: bool,
     /// New tabs start split in two panes.
     pub dual_pane_new_tabs: bool,
     /// Dual pane side by side (true) or stacked (false).
@@ -420,6 +429,7 @@ impl Default for Settings {
             sidebar_rail: false,
             sidebar_width: 232.,
             sidebar_hidden: Vec::new(),
+            drive_places: Vec::new(),
             preview_width: 300.,
             renderer: RendererPref::Auto,
             restore_session: true,
@@ -445,6 +455,7 @@ impl Default for Settings {
             startup: StartupPref::Continue,
             startup_pages: Vec::new(),
             focus_new_tab: false,
+            pages_in_new_tab: false,
             dual_pane_new_tabs: false,
             dual_pane_vertical: true,
             dual_pane_split: 0.5,

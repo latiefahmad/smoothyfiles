@@ -979,5 +979,17 @@
   "9f5921ef": "More",
   "4362d909": "Searching the index…",
   "9ae8e281": "Asking Windows Search…",
-  "d9440a71": "Scanning the disk…"
+  "d9440a71": "Scanning the disk…",
+  "abbae389": "{n} min fa",
+  "a5e76f2f": "{n} h fa",
+  "4f52ae9d": "{n} giorni fa",
+ "96c3efbc": "Programmi che lo usano",
+ "1e4e844c": "Nessun programma lo sta usando",
+ "13d0dbab": "Nessun programma ha aperti questi elementi al momento.",
+ "f40b1002": "Programmi che usano questi elementi",
+ "bf0c07d8": "Al momento Windows non è in grado di verificarlo.",
+ "f8634147": "Aggiungi alla sezione Dischi",
+ "36613af3": "Rimuovi dalla sezione Dischi",
+ "bd3c41cf": "Apri Impostazioni e Cestino in una nuova scheda",
+ "32e6819a": "La cartella aperta resta dov'è. Dalla Home o da una delle due pagine si aprono nella stessa scheda."
 }

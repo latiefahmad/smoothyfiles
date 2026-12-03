@@ -979,5 +979,17 @@
   "9f5921ef": "More",
   "4362d909": "Searching the index…",
   "9ae8e281": "Asking Windows Search…",
-  "d9440a71": "Scanning the disk…"
+  "d9440a71": "Scanning the disk…",
+  "abbae389": "{n} min sedan",
+  "a5e76f2f": "{n} t sedan",
+  "4f52ae9d": "{n} dagar sedan",
+ "96c3efbc": "Program som använder den",
+ "1e4e844c": "Inget program använder den",
+ "13d0dbab": "Inga program har dessa objekt öppna just nu.",
+ "f40b1002": "Program som använder dessa objekt",
+ "bf0c07d8": "Windows kunde inte avgöra detta just nu.",
+ "f8634147": "Lägg till i avsnittet Enheter",
+ "36613af3": "Ta bort från avsnittet Enheter",
+ "bd3c41cf": "Öppna Inställningar och Papperskorgen i en ny flik",
+ "32e6819a": "Den öppna mappen stannar där den är. Från Start eller från någon av de två sidorna öppnas de i samma flik."
 }

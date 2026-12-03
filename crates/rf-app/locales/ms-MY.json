@@ -979,5 +979,17 @@
   "9f5921ef": "More",
   "4362d909": "Searching the index…",
   "9ae8e281": "Asking Windows Search…",
-  "d9440a71": "Scanning the disk…"
+  "d9440a71": "Scanning the disk…",
+  "abbae389": "{n} min lalu",
+  "a5e76f2f": "{n} j lalu",
+  "4f52ae9d": "{n} hari lalu",
+ "96c3efbc": "Program yang menggunakannya",
+ "1e4e844c": "Tiada program yang menggunakannya",
+ "13d0dbab": "Tiada program yang sedang membuka item ini.",
+ "f40b1002": "Program yang menggunakan item ini",
+ "bf0c07d8": "Windows tidak dapat menentukannya buat masa ini.",
+ "f8634147": "Tambah ke bahagian Pemacu",
+ "36613af3": "Alih keluar daripada bahagian Pemacu",
+ "bd3c41cf": "Buka Tetapan dan Tong Kitar Semula dalam tab baharu",
+ "32e6819a": "Folder yang terbuka kekal di tempatnya. Dari Utama atau salah satu daripada dua halaman itu, ia dibuka dalam tab yang sama."
 }

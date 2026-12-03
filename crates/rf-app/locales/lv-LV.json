@@ -979,5 +979,17 @@
   "9f5921ef": "More",
   "4362d909": "Searching the index…",
   "9ae8e281": "Asking Windows Search…",
-  "d9440a71": "Scanning the disk…"
+  "d9440a71": "Scanning the disk…",
+  "abbae389": "{n} min atpaka─╝",
+  "a5e76f2f": "{n} h atpaka─╝",
+  "4f52ae9d": "{n} dienas atpaka─╝",
+ "96c3efbc": "Programmas, kas to izmanto",
+ "1e4e844c": "Neviena programma to neizmanto",
+ "13d0dbab": "Šobrīd neviena programma nav atvērusi šos vienumus.",
+ "f40b1002": "Programmas, kas izmanto šos vienumus",
+ "bf0c07d8": "Windows šobrīd to nevar noteikt.",
+ "f8634147": "Pievienot sadaļai Diskdziņi",
+ "36613af3": "Noņemt no sadaļas Diskdziņi",
+ "bd3c41cf": "Atvērt Iestatījumus un Atkritni jaunā cilnē",
+ "32e6819a": "Atvērtā mape paliek savā vietā. No Sākuma vai no vienas no šīm divām lapām tās atveras tajā pašā cilnē."
 }

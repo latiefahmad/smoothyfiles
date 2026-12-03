@@ -979,5 +979,17 @@
   "9f5921ef": "More",
   "4362d909": "Searching the index…",
   "9ae8e281": "Asking Windows Search…",
-  "d9440a71": "Scanning the disk…"
+  "d9440a71": "Scanning the disk…",
+  "abbae389": "{n} min. atgal",
+  "a5e76f2f": "{n} val. atgal",
+  "4f52ae9d": "{n} dien┼│ atgal",
+ "96c3efbc": "Programos, kurios jį naudoja",
+ "1e4e844c": "Jo nenaudoja jokia programa",
+ "13d0dbab": "Šiuo metu jokia programa neturi atidarytų šių elementų.",
+ "f40b1002": "Programos, naudojančios šiuos elementus",
+ "bf0c07d8": "Windows šiuo metu negali to nustatyti.",
+ "f8634147": "Pridėti į diskų skyrių",
+ "36613af3": "Pašalinti iš diskų skyriaus",
+ "bd3c41cf": "Atidaryti Nustatymus ir Šiukšlinę naujame skirtuke",
+ "32e6819a": "Atidarytas aplankas lieka vietoje. Iš Pradžios arba iš vieno iš šių dviejų puslapių jie atidaromi tame pačiame skirtuke."
 }

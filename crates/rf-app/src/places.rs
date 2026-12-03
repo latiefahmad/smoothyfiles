@@ -36,8 +36,184 @@ pub struct Recent {
     pub is_dir: bool,
 }
 
-/// Windows' own "recent items" (%APPDATA%\Microsoft\Windows\Recent\*.lnk), newest first.
+/// How many recent items Home lists (as many as the Windows app).
+const RECENT_SHOWN: usize = 30;
+
+/// Adds `path` to the sidebar's Drives section, or takes it out when it is there (issue 408).
+pub fn toggle_drive_place(path: PathBuf, cx: &mut App) {
+    crate::settings::update(cx, |s| {
+        if let Some(i) = s.drive_places.iter().position(|p| *p == path) {
+            s.drive_places.remove(i);
+        } else {
+            s.drive_places.push(path);
+        }
+    });
+}
+
+/// The recent list of Home: Windows' own recent items, the files that came into Downloads lately, and what smoothyfiles copied onto
+/// this PC (issue 421: "show also files you've recently downloaded or copied to the PC, like many Android file managers do"),
+/// newest first.
 fn load_recent(limit: usize) -> Vec<Recent> {
+    let mut all = windows_recent(limit);
+    all.extend(recent_downloads(limit));
+    all.extend(arrivals());
+    merge_recent(all, limit)
+}
+
+/// Newest first, each place once (the newest of its times), at most `limit`. Pure.
+fn merge_recent(mut all: Vec<Recent>, limit: usize) -> Vec<Recent> {
+    all.sort_by(|a, b| b.used_ms.cmp(&a.used_ms));
+    let mut out: Vec<Recent> = Vec::with_capacity(limit);
+    for r in all {
+        if !out.iter().any(|o| o.target == r.target) {
+            out.push(r);
+        }
+        if out.len() >= limit {
+            break;
+        }
+    }
+    out
+}
+
+/// How far back a download or an arrival still counts as recent.
+const ARRIVAL_DAYS: i64 = 14;
+
+fn ms_of(t: std::time::SystemTime) -> i64 {
+    t.duration_since(std::time::UNIX_EPOCH).map(|d| d.as_millis() as i64).unwrap_or(0)
+}
+
+/// The files that came into Downloads in the last [`ARRIVAL_DAYS`] days (by when they were made there), newest first. A download
+/// still being written (.crdownload, .part, .tmp) is left out.
+fn recent_downloads(limit: usize) -> Vec<Recent> {
+    let Some(dir) = rf_win::known::KnownFolder::Downloads.path() else { return Vec::new() };
+    let since = ms_of(std::time::SystemTime::now()) - ARRIVAL_DAYS * 86_400_000;
+    let mut out = arrived_in(&dir, since);
+    out.sort_by(|a, b| b.used_ms.cmp(&a.used_ms));
+    out.truncate(limit);
+    out
+}
+
+/// How many entries of one folder are looked at, at most (a Downloads folder of thousands of files must not slow Home down).
+const DOWNLOADS_LOOKED_AT: usize = 2000;
+
+/// The files made in `dir` since `since` (ms), and in its folders ONE level down whose contents changed since then.
+///
+/// WHY THE FOLDERS (issue 421, on 1.0.3: "I was sending the files from phone to a folder in C:\Users\User\Downloads\Nectarlink"):
+/// many programs put what they receive in a folder of their own inside Downloads (a phone transfer app, Telegram Desktop, a browser
+/// set to ask). A folder whose contents changed has a new modification time, so only those are opened, and only one level down.
+fn arrived_in(dir: &std::path::Path, since: i64) -> Vec<Recent> {
+    let mut out = Vec::new();
+    let Ok(rd) = std::fs::read_dir(dir) else { return out };
+    let mut folders = Vec::new();
+    for e in rd.flatten().take(DOWNLOADS_LOOKED_AT) {
+        let Ok(meta) = e.metadata() else { continue };
+        if meta.is_dir() {
+            // (a link or a junction is not followed: it can lead anywhere)
+            if !meta.file_type().is_symlink() && meta.modified().is_ok_and(|t| ms_of(t) >= since) {
+                folders.push(e.path());
+            }
+            continue;
+        }
+        if let Some(r) = arrived_file(&e, &meta, since) {
+            out.push(r);
+        }
+    }
+    for folder in folders {
+        let Ok(rd) = std::fs::read_dir(&folder) else { continue };
+        for e in rd.flatten().take(DOWNLOADS_LOOKED_AT) {
+            let Ok(meta) = e.metadata() else { continue };
+            if !meta.is_dir() {
+                if let Some(r) = arrived_file(&e, &meta, since) {
+                    out.push(r);
+                }
+            }
+        }
+    }
+    out
+}
+
+/// A file of Downloads as a recent item, when it was made there since `since` and is not a download still being written.
+fn arrived_file(e: &std::fs::DirEntry, meta: &std::fs::Metadata, since: i64) -> Option<Recent> {
+    let name = e.file_name().to_string_lossy().into_owned();
+    let ext = name.rsplit_once('.').map(|(_, x)| x.to_ascii_lowercase()).unwrap_or_default();
+    if matches!(ext.as_str(), "crdownload" | "part" | "tmp" | "partial" | "download") || name.eq_ignore_ascii_case("desktop.ini") {
+        return None;
+    }
+    let at = ms_of(meta.created().or_else(|_| meta.modified()).ok()?);
+    (at >= since).then(|| Recent { name, target: e.path(), used_ms: at, is_dir: false })
+}
+
+#[cfg(test)]
+mod arrived_tests {
+    #[test]
+    fn files_in_downloads_and_in_its_folders_one_level_down_count_and_deeper_ones_do_not() {
+        let root = std::env::temp_dir().join(format!("rf-arrived-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&root);
+        std::fs::create_dir_all(root.join("Nectarlink").join("deeper")).unwrap();
+        std::fs::write(root.join("a.pdf"), b"x").unwrap();
+        std::fs::write(root.join("b.crdownload"), b"x").unwrap();
+        std::fs::write(root.join("Nectarlink").join("photo.jpg"), b"x").unwrap();
+        std::fs::write(root.join("Nectarlink").join("deeper").join("far.jpg"), b"x").unwrap();
+        let mut names: Vec<String> = super::arrived_in(&root, 0).into_iter().map(|r| r.name).collect();
+        names.sort();
+        assert_eq!(names, ["a.pdf", "photo.jpg"], "a download being written and a file two levels down are not counted");
+        // nothing made since a moment in the future
+        assert!(super::arrived_in(&root, i64::MAX).is_empty());
+        let _ = std::fs::remove_dir_all(&root);
+    }
+}
+
+/// What smoothyfiles copied onto this PC lately: the items that landed at the top of a copy's destination (`note_arrivals`), kept in
+/// `arrivals.json` of the settings folder, at most [`ARRIVALS_KEPT`].
+static ARRIVALS: std::sync::Mutex<Option<Vec<(PathBuf, i64)>>> = std::sync::Mutex::new(None);
+const ARRIVALS_KEPT: usize = 60;
+
+fn arrivals_file() -> Option<PathBuf> {
+    crate::settings::app_dir().map(|d| d.join("arrivals.json"))
+}
+
+fn with_arrivals<T>(f: impl FnOnce(&mut Vec<(PathBuf, i64)>) -> T) -> T {
+    let mut g = ARRIVALS.lock().unwrap_or_else(|e| e.into_inner());
+    let list = g.get_or_insert_with(|| {
+        arrivals_file().and_then(|p| std::fs::read_to_string(p).ok()).and_then(|t| serde_json::from_str::<Vec<(PathBuf, i64)>>(&t).ok()).unwrap_or_default()
+    });
+    f(list)
+}
+
+/// Notes items a copy brought onto this PC (from another drive, a phone, a share), for Home's recent list. Called by the copy when it
+/// has finished; the list is written at once (it is a few lines).
+pub fn note_arrivals(items: &[PathBuf]) {
+    if items.is_empty() {
+        return;
+    }
+    let now = ms_of(std::time::SystemTime::now());
+    let text = with_arrivals(|list| {
+        list.retain(|(p, _)| !items.contains(p));
+        list.extend(items.iter().map(|p| (p.clone(), now)));
+        list.sort_by(|a, b| b.1.cmp(&a.1));
+        list.truncate(ARRIVALS_KEPT);
+        serde_json::to_string(list).ok()
+    });
+    if let (Some(t), Some(p)) = (text, arrivals_file()) {
+        let _ = std::fs::write(p, t);
+    }
+}
+
+/// The noted arrivals still on the disk and still recent.
+fn arrivals() -> Vec<Recent> {
+    let since = ms_of(std::time::SystemTime::now()) - ARRIVAL_DAYS * 86_400_000;
+    let list = with_arrivals(|l| l.clone());
+    list.into_iter()
+        .filter(|(_, at)| *at >= since)
+        .filter_map(|(p, at)| {
+            let meta = std::fs::metadata(&p).ok()?;
+            Some(Recent { name: p.file_name()?.to_string_lossy().into_owned(), target: p, used_ms: at, is_dir: meta.is_dir() })
+        })
+        .collect()
+}
+
+/// Windows' own "recent items" (%APPDATA%\Microsoft\Windows\Recent\*.lnk), newest first.
+fn windows_recent(limit: usize) -> Vec<Recent> {
     let Some(dir) = dirs::data_dir().map(|d| d.join("Microsoft").join("Windows").join("Recent")) else {
         return Vec::new();
     };
@@ -202,7 +378,7 @@ impl Places {
                     .collect(),
             };
             let drives = rf_win::list_drives();
-            let recent = load_recent(14);
+            let recent = load_recent(RECENT_SHOWN);
             let cloud = load_cloud_and_wsl();
             let libraries = rf_win::libraries::list();
             let network = rf_win::network::network_shortcuts();
@@ -242,5 +418,25 @@ pub fn drive_icon(d: &Drive) -> L {
         DriveKind::Network => L::Network,
         DriveKind::Optical => L::Disc3,
         _ => L::HardDrive,
+    }
+}
+
+#[cfg(test)]
+mod recent_merge_tests {
+    use super::{Recent, merge_recent};
+    use std::path::PathBuf;
+
+    fn r(p: &str, at: i64) -> Recent {
+        Recent { name: p.into(), target: PathBuf::from(p), used_ms: at, is_dir: false }
+    }
+
+    /// Issue 421: downloads and copies join Windows' recent items: newest first, each place once, at most the limit.
+    #[test]
+    fn the_sources_are_merged_newest_first_once_each() {
+        let all = vec![r(r"C:\a.txt", 10), r(r"C:\dl\b.zip", 30), r(r"C:\a.txt", 50), r(r"D:\c.jpg", 20)];
+        let m = merge_recent(all, 2);
+        let names: Vec<&str> = m.iter().map(|x| x.target.to_str().unwrap()).collect();
+        assert_eq!(names, [r"C:\a.txt", r"C:\dl\b.zip"]);
+        assert_eq!(m[0].used_ms, 50, "a place's newest time");
     }
 }
