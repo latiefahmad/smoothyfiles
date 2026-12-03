@@ -719,8 +719,12 @@ mod items_of_several_folders {
             got.push(std::path::PathBuf::from(String::from_utf16_lossy(&buf[..len])));
         }
         unsafe { ReleaseStgMedium(&mut medium) };
-        let _ = std::fs::remove_dir_all(&root);
-        let canon = |p: &std::path::Path| p.to_string_lossy().to_lowercase();
+        // The shell may hand back a folder's 8.3 name (`RUNNER~1` on the CI runner): compare
+        // what the paths point at, not how they are spelled.
+        let canon = |p: &std::path::Path| {
+            std::fs::canonicalize(p).unwrap_or_else(|_| p.to_path_buf()).to_string_lossy().to_lowercase()
+        };
         assert_eq!(got.iter().map(|p| canon(p)).collect::<Vec<_>>(), vec![canon(&a), canon(&b)], "{got:?}");
+        let _ = std::fs::remove_dir_all(&root);
     }
 }
